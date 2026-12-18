@@ -143,6 +143,17 @@ error: use of undefined value '@__handler_reg_idx_4294967295'
 
 Always construct handlers with braces: `with CatchE {} handle { ... }`.
 
+### `v0.2.0` compiler seed findings
+
+Five additional seed `363a8e14` quirks were hit and verified during `v0.2.0` implementation.
+
+- Non-dyadic `f32` literals (such as `3.14159265f32` or `0.0001f32`) emit `f64` hex constants into `store float` instructions that `llc` rejects. Write them as `<val>f64 as f32` with an explicit `f64` suffix. Exact binary32 dyadic values (`0.0f32`, `0.25f32`, `0.5f32`, `1.0f32`, `2.0f32`, integers) work with `f32`.
+- Continuation lines starting with `-` or `+` are parsed as new unary statements, silently dropping the previous line's term (`Mat3.determinant` returned `2.17309` instead of `6` before the fix). Place binary operators at line ends or split terms into `let` bindings.
+- `@__blood_register_handlers()` omits the `getelementptr` index for handlers with two or more operations, overwriting slot 0 and leaving slots `1..N-1` uninitialized. `input_camera` and `replay_test` segfaulted in `blood_yield_to_handler` until `Clock` and `Window` became single-op `dispatch(req: &mut ...)` effects.
+- Inside a `deep handler` op body whose effect lives in another module, writing `out.field = ...` or `*out = ...` directly fails MIR lowering or type checking. Pass every op parameter into a typed helper function in the handler's module.
+- Nesting a `with ... handle` expression directly as the body of another `with ... handle` expression emitted a double-dereference in `body_fn_return` in `replay_test`. Wrap each handler layer in its own helper function.
+- `raw` is a reserved keyword in this seed, and call sites do not auto-coerce `&mut T` arguments to `&T` parameters.
+
 ## Compiler rules enforced across Marrow
 
 - `GAP-12`: Do not call unimplemented print or file builtins (`print_f32`, `println_f32`, `print_f64`, `println_f64`, `print_bool`, `println_bool`, `print_u64`, `println_u64`, `print_char`, `file_open`, `file_close`, `file_size`, `read_int`, `args_join`). Use `println_str`, `print_str`, `println_int`, `print_int`, `println_i64`, `f32_to_string`, `f64_to_string`, and `format!`. Load binary assets through `marrow_platform`.
@@ -152,6 +163,12 @@ Always construct handlers with braces: `with CatchE {} handle { ... }`.
 - `GAP-19`: `&v[i]` takes a reference to a copy of the element. Write updates back by index (`v[i] = ...`).
 - `GAP-20`: Never return a reference to a local variable (`E0503` lacks source locations).
 - Use single-shot effects only (tail-resumptive handlers for stateful effects, non-resumptive handlers for `PlatformError`).
+- Keep every Blood `effect` single-op (use a typed request/command `&mut` struct and wrapper functions). In seed `363a8e14`, `@__blood_register_handlers()` omits the `getelementptr` index for handlers with two or more operations, overwriting slot 0 and leaving slots `1..N-1` uninitialized.
+- Write non-dyadic decimal `f32` literals as `<val>f64 as f32` (with an explicit `f64` suffix). Exact binary32 dyadic literals (`0.0f32`, `0.25f32`, `0.5f32`, `1.0f32`, integers) can use `f32`.
+- Never start a continuation line with `-`, `+`, `&&`, or `||`. The parser treats a leading `-` or `+` on a new line as a new unary statement and drops the prior line.
+- Delegate cross-module handler op `&mut` parameters to a typed helper function inside the handler's module.
+- Wrap nested `with ... handle` handler layers in helper functions rather than nesting `with` directly as the body of another `with`.
+- Do not name variables `raw`, and match `&mut T` explicitly on read-only helpers called from `&mut` handler state fields.
 - Keep all `struct`, `enum`, `trait`, `effect`, and `handler` declarations at module scope.
 - Keep every `@unsafe` block, raw pointer (`*const`, `*mut`), and `bridge "C"` declaration inside `src/marrow/backend/native.blood`. Never re-export `backend`.
 
