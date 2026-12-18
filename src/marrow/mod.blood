@@ -1,6 +1,11 @@
 mod backend;
 pub mod error;
 pub mod window;
+pub mod math;
+pub mod camera;
+pub mod input;
+pub mod effects;
+pub mod loop;
 
 pub use error.PlatformErrorCode;
 pub use error.PlatformError;
@@ -16,3 +21,46 @@ pub use window.WindowConfig;
 pub use window.Window;
 pub use window.rgba_at;
 pub use window.last_destroy_validation_issues;
+
+pub use math.Vec2;
+pub use math.Vec3;
+pub use math.Vec4;
+pub use math.Mat3;
+pub use math.Mat4;
+pub use math.Rect;
+pub use math.Color;
+pub use math.Transform2D;
+
+pub use camera.Camera2D;
+
+pub use input.KeyCode;
+pub use input.MouseButton;
+pub use input.RawInputEvent;
+pub use input.InputState;
+
+pub use effects.Clock;
+pub use effects.ClockRequest;
+pub use effects.clock_now_nanos;
+pub use effects.clock_delta_seconds;
+pub use effects.Input;
+pub use effects.WindowRequest;
+pub use effects.window_should_close;
+pub use effects.window_request_close;
+pub use effects.window_logical_size;
+pub use effects.window_pixel_size;
+pub use effects.window_begin_clear;
+pub use effects.window_end_frame;
+pub use effects.SdlClockState;
+pub use effects.SdlClock;
+pub use effects.SdlInput;
+pub use effects.SdlWindowState;
+pub use effects.SdlWindow;
+pub use effects.ReplayClockState;
+pub use effects.ReplayClock;
+pub use effects.ReplayInputState;
+pub use effects.ReplayInput;
+pub use effects.ReplayWindowState;
+pub use effects.ReplayWindow;
+
+pub use loop.FixedTimestepLoop;
+pub use loop.advance_from_clock;

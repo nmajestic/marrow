@@ -1,0 +1,150 @@
+// Each effect is intentionally single-op with a typed `&mut` request struct
+// because Blood seed 363a8e14 omits the GEP index in @__blood_register_handlers()
+// when a handler declares two or more operations (overwriting slot 0).
+// Every effect op returns `i32` (<= 8 bytes) per GAP-15.
+
+pub fn clock_op_now_nanos() -> u32 { 0u32 }
+pub fn clock_op_delta_seconds() -> u32 { 1u32 }
+
+pub struct ClockRequest {
+	pub kind: u32,
+	pub now_nanos: u64,
+	pub delta_seconds: f64,
+}
+
+impl ClockRequest {
+	pub fn now_nanos() -> ClockRequest {
+		ClockRequest {
+			kind: clock_op_now_nanos(),
+			now_nanos: 0u64,
+			delta_seconds: 0.0,
+		}
+	}
+
+	pub fn delta_seconds() -> ClockRequest {
+		ClockRequest {
+			kind: clock_op_delta_seconds(),
+			now_nanos: 0u64,
+			delta_seconds: 0.0,
+		}
+	}
+}
+
+pub effect Clock {
+	op dispatch(req: &mut ClockRequest) -> i32;
+}
+
+pub fn clock_now_nanos() -> u64 / {Clock} {
+	let mut req = ClockRequest.now_nanos();
+	let _rc: i32 = perform Clock.dispatch(&mut req);
+	req.now_nanos
+}
+
+pub fn clock_delta_seconds() -> f64 / {Clock} {
+	let mut req = ClockRequest.delta_seconds();
+	let _rc: i32 = perform Clock.dispatch(&mut req);
+	req.delta_seconds
+}
+
+pub effect Input {
+	op poll_input(state: &mut input.InputState) -> i32;
+}
+
+pub fn window_op_should_close() -> u32 { 0u32 }
+pub fn window_op_request_close() -> u32 { 1u32 }
+pub fn window_op_logical_size() -> u32 { 2u32 }
+pub fn window_op_pixel_size() -> u32 { 3u32 }
+pub fn window_op_begin_clear() -> u32 { 4u32 }
+pub fn window_op_end_frame() -> u32 { 5u32 }
+
+pub struct WindowRequest {
+	pub kind: u32,
+	pub should_close: bool,
+	pub width: u32,
+	pub height: u32,
+	pub r: f32,
+	pub g: f32,
+	pub b: f32,
+	pub a: f32,
+}
+
+impl WindowRequest {
+	pub fn empty(kind: u32) -> WindowRequest {
+		WindowRequest {
+			kind: kind,
+			should_close: false,
+			width: 0u32,
+			height: 0u32,
+			r: 0.0f32,
+			g: 0.0f32,
+			b: 0.0f32,
+			a: 1.0f32,
+		}
+	}
+}
+
+pub effect Window {
+	op dispatch(req: &mut WindowRequest) -> i32;
+}
+
+pub fn window_should_close() -> bool / {Window} {
+	let mut req = WindowRequest.empty(window_op_should_close());
+	let _rc: i32 = perform Window.dispatch(&mut req);
+	req.should_close
+}
+
+pub fn window_request_close() -> () / {Window} {
+	let mut req = WindowRequest.empty(window_op_request_close());
+	let _rc: i32 = perform Window.dispatch(&mut req);
+}
+
+pub fn window_logical_size(out_size: &mut window.Extent2D) -> i32 / {Window} {
+	let mut req = WindowRequest.empty(window_op_logical_size());
+	let rc: i32 = perform Window.dispatch(&mut req);
+	if rc == 0 {
+		out_size.width = req.width;
+		out_size.height = req.height;
+	}
+	rc
+}
+
+pub fn window_pixel_size(out_size: &mut window.Extent2D) -> i32 / {Window} {
+	let mut req = WindowRequest.empty(window_op_pixel_size());
+	let rc: i32 = perform Window.dispatch(&mut req);
+	if rc == 0 {
+		out_size.width = req.width;
+		out_size.height = req.height;
+	}
+	rc
+}
+
+pub fn window_begin_clear(color: &window.ClearColor) -> i32 / {Window} {
+	let mut req = WindowRequest {
+		kind: window_op_begin_clear(),
+		should_close: false,
+		width: 0u32,
+		height: 0u32,
+		r: color.r,
+		g: color.g,
+		b: color.b,
+		a: color.a,
+	};
+	perform Window.dispatch(&mut req)
+}
+
+pub fn window_end_frame() -> i32 / {Window} {
+	let mut req = WindowRequest.empty(window_op_end_frame());
+	perform Window.dispatch(&mut req)
+}
+
+pub use backend.sdl_vulkan.SdlClockState;
+pub use backend.sdl_vulkan.SdlClock;
+pub use backend.sdl_vulkan.SdlInput;
+pub use backend.sdl_vulkan.SdlWindowState;
+pub use backend.sdl_vulkan.SdlWindow;
+pub use backend.headless.ReplayClockState;
+pub use backend.headless.ReplayClock;
+pub use backend.headless.ReplayInputState;
+pub use backend.headless.ReplayInput;
+pub use backend.headless.ReplayWindowState;
+pub use backend.headless.ReplayWindow;

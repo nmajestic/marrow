@@ -1,0 +1,155 @@
+pub struct SdlClockState {
+	start_nanos: u64,
+	last_nanos: u64,
+	initialized: bool,
+}
+
+impl SdlClockState {
+	pub fn new() -> SdlClockState {
+		SdlClockState {
+			start_nanos: 0u64,
+			last_nanos: 0u64,
+			initialized: false,
+		}
+	}
+}
+
+fn sdl_clock_now(state: &mut SdlClockState) -> u64 {
+	let now: u64 = blood_clock_nanos();
+	if !state.initialized {
+		state.start_nanos = now;
+		state.last_nanos = now;
+		state.initialized = true;
+		return 0u64;
+	}
+	if now >= state.start_nanos {
+		now - state.start_nanos
+	} else {
+		0u64
+	}
+}
+
+fn sdl_clock_delta(state: &mut SdlClockState) -> f64 {
+	let now: u64 = blood_clock_nanos();
+	if !state.initialized {
+		state.start_nanos = now;
+		state.last_nanos = now;
+		state.initialized = true;
+		return 0.0;
+	}
+	let diff: u64 = if now >= state.last_nanos {
+		now - state.last_nanos
+	} else {
+		0u64
+	};
+	if now >= state.last_nanos {
+		state.last_nanos = now;
+	}
+	(diff as f64) / 1000000000.0
+}
+
+fn sdl_clock_dispatch(state: &mut SdlClockState, req: &mut effects.ClockRequest) -> i32 {
+	if req.kind == effects.clock_op_now_nanos() {
+		req.now_nanos = sdl_clock_now(state);
+		0
+	} else if req.kind == effects.clock_op_delta_seconds() {
+		req.delta_seconds = sdl_clock_delta(state);
+		0
+	} else {
+		1
+	}
+}
+
+pub deep handler SdlClock for effects.Clock {
+	let state: &mut SdlClockState;
+
+	return(x) { x }
+
+	op dispatch(req) {
+		let rc: i32 = sdl_clock_dispatch(state, req);
+		resume(rc)
+	}
+}
+
+fn sdl_poll_input(
+	win: &window.Window,
+	state: &mut input.InputState,
+) -> i32 / {error.PlatformError} {
+	win.poll_input_into(state)
+}
+
+pub deep handler SdlInput for effects.Input / {error.PlatformError} {
+	let win: &window.Window;
+
+	return(x) { x }
+
+	op poll_input(state) {
+		let count: i32 = sdl_poll_input(win, state);
+		resume(count)
+	}
+}
+
+pub struct SdlWindowState {
+	max_frames: u64,
+	frames_rendered: u64,
+}
+
+impl SdlWindowState {
+	pub fn new(max_frames: u64) -> SdlWindowState {
+		SdlWindowState {
+			max_frames: max_frames,
+			frames_rendered: 0u64,
+		}
+	}
+
+	pub fn frames_rendered(self: &SdlWindowState) -> u64 {
+		self.frames_rendered
+	}
+}
+
+fn sdl_window_dispatch(
+	win: &window.Window,
+	state: &mut SdlWindowState,
+	req: &mut effects.WindowRequest,
+) -> i32 / {error.PlatformError} {
+	if req.kind == effects.window_op_should_close() {
+		let hit_limit: bool = state.max_frames > 0u64 && state.frames_rendered >= state.max_frames;
+		req.should_close = win.is_close_requested() || hit_limit;
+		0
+	} else if req.kind == effects.window_op_request_close() {
+		win.request_close();
+		0
+	} else if req.kind == effects.window_op_logical_size() {
+		let sz: window.Extent2D = win.size();
+		req.width = sz.width;
+		req.height = sz.height;
+		0
+	} else if req.kind == effects.window_op_pixel_size() {
+		let sz: window.Extent2D = win.pixel_size();
+		req.width = sz.width;
+		req.height = sz.height;
+		0
+	} else if req.kind == effects.window_op_begin_clear() {
+		let color = window.ClearColor.rgba(req.r, req.g, req.b, req.a);
+		win.begin_clear(&color);
+		0
+	} else if req.kind == effects.window_op_end_frame() {
+		win.end_frame();
+		state.frames_rendered = state.frames_rendered + 1u64;
+		0
+	} else {
+		1
+	}
+}
+
+pub deep handler SdlWindow for effects.Window / {error.PlatformError} {
+	let win: &window.Window;
+	let state: &mut SdlWindowState;
+
+	return(x) { x }
+
+	op dispatch(req) {
+		let rc: i32 = sdl_window_dispatch(win, state, req);
+		resume(rc)
+	}
+}

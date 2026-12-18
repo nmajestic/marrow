@@ -1,0 +1,255 @@
+pub struct ReplayClockState {
+	deltas: Vec<f64>,
+	cursor: usize,
+	elapsed_nanos: u64,
+}
+
+impl ReplayClockState {
+	pub fn new() -> ReplayClockState {
+		ReplayClockState {
+			deltas: Vec.new(),
+			cursor: 0usize,
+			elapsed_nanos: 0u64,
+		}
+	}
+
+	pub fn push_delta_seconds(self: &mut ReplayClockState, dt: f64) -> () {
+		self.deltas.push(dt);
+	}
+
+	pub fn push_delta_nanos(self: &mut ReplayClockState, dt_ns: u64) -> () {
+		let dt: f64 = (dt_ns as f64) / 1000000000.0;
+		self.deltas.push(dt);
+	}
+
+	pub fn cursor(self: &ReplayClockState) -> usize {
+		self.cursor
+	}
+
+	pub fn elapsed_nanos(self: &ReplayClockState) -> u64 {
+		self.elapsed_nanos
+	}
+}
+
+fn replay_clock_delta(state: &mut ReplayClockState) -> f64 {
+	if state.cursor < state.deltas.len() {
+		let dt: f64 = state.deltas[state.cursor];
+		state.cursor = state.cursor + 1usize;
+		if dt > 0.0 {
+			let dt_ns: u64 = (dt * 1000000000.0) as u64;
+			state.elapsed_nanos = state.elapsed_nanos + dt_ns;
+		}
+		dt
+	} else {
+		0.0
+	}
+}
+
+fn replay_clock_dispatch(state: &mut ReplayClockState, req: &mut effects.ClockRequest) -> i32 {
+	if req.kind == effects.clock_op_now_nanos() {
+		req.now_nanos = state.elapsed_nanos;
+		0
+	} else if req.kind == effects.clock_op_delta_seconds() {
+		req.delta_seconds = replay_clock_delta(state);
+		0
+	} else {
+		1
+	}
+}
+
+pub deep handler ReplayClock for effects.Clock {
+	let state: &mut ReplayClockState;
+
+	return(x) { x }
+
+	op dispatch(req) {
+		let rc: i32 = replay_clock_dispatch(state, req);
+		resume(rc)
+	}
+}
+
+pub struct ReplayInputState {
+	event_frames: Vec<usize>,
+	events: Vec<input.RawInputEvent>,
+	frame_count: usize,
+	cursor: usize,
+}
+
+impl ReplayInputState {
+	pub fn new() -> ReplayInputState {
+		ReplayInputState {
+			event_frames: Vec.new(),
+			events: Vec.new(),
+			frame_count: 0usize,
+			cursor: 0usize,
+		}
+	}
+
+	pub fn push_empty_frame(self: &mut ReplayInputState) -> () {
+		self.frame_count = self.frame_count + 1usize;
+	}
+
+	pub fn push_frame(self: &mut ReplayInputState, frame_events: Vec<input.RawInputEvent>) -> () {
+		let frame_idx: usize = self.frame_count;
+		let n: usize = frame_events.len();
+		for i in 0usize..n {
+			self.event_frames.push(frame_idx);
+			let ev: input.RawInputEvent = frame_events[i];
+			self.events.push(ev);
+		}
+		self.frame_count = self.frame_count + 1usize;
+	}
+
+	pub fn push_event_for_frame(
+		self: &mut ReplayInputState,
+		frame_idx: usize,
+		ev: input.RawInputEvent,
+	) -> () {
+		if self.frame_count <= frame_idx {
+			self.frame_count = frame_idx + 1usize;
+		}
+		self.event_frames.push(frame_idx);
+		self.events.push(ev);
+	}
+
+	pub fn cursor(self: &ReplayInputState) -> usize {
+		self.cursor
+	}
+}
+
+fn replay_poll_input(
+	state: &mut ReplayInputState,
+	out_state: &mut input.InputState,
+) -> i32 {
+	out_state.begin_frame();
+	if state.cursor < state.frame_count {
+		let target_frame: usize = state.cursor;
+		let mut count: i32 = 0;
+		let total: usize = state.events.len();
+		for i in 0usize..total {
+			if state.event_frames[i] == target_frame {
+				let ev: input.RawInputEvent = state.events[i];
+				out_state.apply_raw_event(&ev);
+				count = count + 1;
+			}
+		}
+		state.cursor = state.cursor + 1usize;
+		count
+	} else {
+		0
+	}
+}
+
+pub deep handler ReplayInput for effects.Input {
+	let state: &mut ReplayInputState;
+
+	return(x) { x }
+
+	op poll_input(out_state) {
+		let count: i32 = replay_poll_input(state, out_state);
+		resume(count)
+	}
+}
+
+pub struct ReplayWindowState {
+	logical_width: u32,
+	logical_height: u32,
+	pixel_width: u32,
+	pixel_height: u32,
+	max_frames: u64,
+	frames_rendered: u64,
+	close_requested: bool,
+	last_clear: window.ClearColor,
+}
+
+impl ReplayWindowState {
+	pub fn new(
+		logical_w: u32,
+		logical_h: u32,
+		pixel_w: u32,
+		pixel_h: u32,
+		max_frames: u64,
+	) -> ReplayWindowState {
+		ReplayWindowState {
+			logical_width: logical_w,
+			logical_height: logical_h,
+			pixel_width: pixel_w,
+			pixel_height: pixel_h,
+			max_frames: max_frames,
+			frames_rendered: 0u64,
+			close_requested: false,
+			last_clear: window.ClearColor.rgba(0.0f32, 0.0f32, 0.0f32, 1.0f32),
+		}
+	}
+
+	pub fn set_extents(
+		self: &mut ReplayWindowState,
+		logical_w: u32,
+		logical_h: u32,
+		pixel_w: u32,
+		pixel_h: u32,
+	) -> () {
+		self.logical_width = logical_w;
+		self.logical_height = logical_h;
+		self.pixel_width = pixel_w;
+		self.pixel_height = pixel_h;
+	}
+
+	pub fn frames_rendered(self: &ReplayWindowState) -> u64 {
+		self.frames_rendered
+	}
+
+	pub fn last_clear(self: &ReplayWindowState) -> window.ClearColor {
+		window.ClearColor {
+			r: self.last_clear.r,
+			g: self.last_clear.g,
+			b: self.last_clear.b,
+			a: self.last_clear.a,
+		}
+	}
+
+	pub fn is_close_requested(self: &ReplayWindowState) -> bool {
+		self.close_requested
+	}
+}
+
+fn replay_window_dispatch(
+	state: &mut ReplayWindowState,
+	req: &mut effects.WindowRequest,
+) -> i32 {
+	if req.kind == effects.window_op_should_close() {
+		let hit_limit: bool = state.max_frames > 0u64 && state.frames_rendered >= state.max_frames;
+		req.should_close = state.close_requested || hit_limit;
+		0
+	} else if req.kind == effects.window_op_request_close() {
+		state.close_requested = true;
+		0
+	} else if req.kind == effects.window_op_logical_size() {
+		req.width = state.logical_width;
+		req.height = state.logical_height;
+		0
+	} else if req.kind == effects.window_op_pixel_size() {
+		req.width = state.pixel_width;
+		req.height = state.pixel_height;
+		0
+	} else if req.kind == effects.window_op_begin_clear() {
+		state.last_clear = window.ClearColor.rgba(req.r, req.g, req.b, req.a);
+		0
+	} else if req.kind == effects.window_op_end_frame() {
+		state.frames_rendered = state.frames_rendered + 1u64;
+		0
+	} else {
+		1
+	}
+}
+
+pub deep handler ReplayWindow for effects.Window {
+	let state: &mut ReplayWindowState;
+
+	return(x) { x }
+
+	op dispatch(req) {
+		let rc: i32 = replay_window_dispatch(state, req);
+		resume(rc)
+	}
+}

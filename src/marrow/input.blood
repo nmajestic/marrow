@@ -1,0 +1,690 @@
+pub fn event_kind_none() -> u32 { 0u32 }
+pub fn event_kind_key_down() -> u32 { 1u32 }
+pub fn event_kind_key_up() -> u32 { 2u32 }
+pub fn event_kind_mouse_button_down() -> u32 { 3u32 }
+pub fn event_kind_mouse_button_up() -> u32 { 4u32 }
+pub fn event_kind_mouse_motion() -> u32 { 5u32 }
+pub fn event_kind_mouse_wheel() -> u32 { 6u32 }
+pub fn event_kind_window_resized() -> u32 { 7u32 }
+pub fn event_kind_window_focus_lost() -> u32 { 8u32 }
+pub fn event_kind_window_focus_gained() -> u32 { 9u32 }
+pub fn event_kind_quit() -> u32 { 10u32 }
+
+pub fn flag_repeat() -> u32 { 1u32 }
+
+pub fn key_capacity() -> usize { 128usize }
+pub fn mouse_button_capacity() -> usize { 8usize }
+
+pub enum KeyCode {
+	Unknown,
+	A,
+	B,
+	C,
+	D,
+	E,
+	F,
+	G,
+	H,
+	I,
+	J,
+	K,
+	L,
+	M,
+	N,
+	O,
+	P,
+	Q,
+	R,
+	S,
+	T,
+	U,
+	V,
+	W,
+	X,
+	Y,
+	Z,
+	Digit0,
+	Digit1,
+	Digit2,
+	Digit3,
+	Digit4,
+	Digit5,
+	Digit6,
+	Digit7,
+	Digit8,
+	Digit9,
+	Space,
+	Enter,
+	Escape,
+	Tab,
+	Backspace,
+	Delete,
+	Left,
+	Right,
+	Up,
+	Down,
+	LeftShift,
+	RightShift,
+	LeftCtrl,
+	RightCtrl,
+	LeftAlt,
+	RightAlt,
+	Minus,
+	Equals,
+	LeftBracket,
+	RightBracket,
+	F1,
+	F2,
+	F3,
+	F4,
+	F5,
+	F6,
+	F7,
+	F8,
+	F9,
+	F10,
+	F11,
+	F12,
+}
+
+pub fn key_code_to_u32(key: KeyCode) -> u32 {
+	match key {
+		KeyCode.Unknown => 0u32,
+		KeyCode.A => 1u32,
+		KeyCode.B => 2u32,
+		KeyCode.C => 3u32,
+		KeyCode.D => 4u32,
+		KeyCode.E => 5u32,
+		KeyCode.F => 6u32,
+		KeyCode.G => 7u32,
+		KeyCode.H => 8u32,
+		KeyCode.I => 9u32,
+		KeyCode.J => 10u32,
+		KeyCode.K => 11u32,
+		KeyCode.L => 12u32,
+		KeyCode.M => 13u32,
+		KeyCode.N => 14u32,
+		KeyCode.O => 15u32,
+		KeyCode.P => 16u32,
+		KeyCode.Q => 17u32,
+		KeyCode.R => 18u32,
+		KeyCode.S => 19u32,
+		KeyCode.T => 20u32,
+		KeyCode.U => 21u32,
+		KeyCode.V => 22u32,
+		KeyCode.W => 23u32,
+		KeyCode.X => 24u32,
+		KeyCode.Y => 25u32,
+		KeyCode.Z => 26u32,
+		KeyCode.Digit0 => 27u32,
+		KeyCode.Digit1 => 28u32,
+		KeyCode.Digit2 => 29u32,
+		KeyCode.Digit3 => 30u32,
+		KeyCode.Digit4 => 31u32,
+		KeyCode.Digit5 => 32u32,
+		KeyCode.Digit6 => 33u32,
+		KeyCode.Digit7 => 34u32,
+		KeyCode.Digit8 => 35u32,
+		KeyCode.Digit9 => 36u32,
+		KeyCode.Space => 37u32,
+		KeyCode.Enter => 38u32,
+		KeyCode.Escape => 39u32,
+		KeyCode.Tab => 40u32,
+		KeyCode.Backspace => 41u32,
+		KeyCode.Delete => 42u32,
+		KeyCode.Left => 43u32,
+		KeyCode.Right => 44u32,
+		KeyCode.Up => 45u32,
+		KeyCode.Down => 46u32,
+		KeyCode.LeftShift => 47u32,
+		KeyCode.RightShift => 48u32,
+		KeyCode.LeftCtrl => 49u32,
+		KeyCode.RightCtrl => 50u32,
+		KeyCode.LeftAlt => 51u32,
+		KeyCode.RightAlt => 52u32,
+		KeyCode.Minus => 53u32,
+		KeyCode.Equals => 54u32,
+		KeyCode.LeftBracket => 55u32,
+		KeyCode.RightBracket => 56u32,
+		KeyCode.F1 => 57u32,
+		KeyCode.F2 => 58u32,
+		KeyCode.F3 => 59u32,
+		KeyCode.F4 => 60u32,
+		KeyCode.F5 => 61u32,
+		KeyCode.F6 => 62u32,
+		KeyCode.F7 => 63u32,
+		KeyCode.F8 => 64u32,
+		KeyCode.F9 => 65u32,
+		KeyCode.F10 => 66u32,
+		KeyCode.F11 => 67u32,
+		KeyCode.F12 => 68u32,
+	}
+}
+
+pub fn key_code_from_u32(code: u32) -> KeyCode {
+	if code == 1u32 { KeyCode.A }
+	else if code == 2u32 { KeyCode.B }
+	else if code == 3u32 { KeyCode.C }
+	else if code == 4u32 { KeyCode.D }
+	else if code == 5u32 { KeyCode.E }
+	else if code == 6u32 { KeyCode.F }
+	else if code == 7u32 { KeyCode.G }
+	else if code == 8u32 { KeyCode.H }
+	else if code == 9u32 { KeyCode.I }
+	else if code == 10u32 { KeyCode.J }
+	else if code == 11u32 { KeyCode.K }
+	else if code == 12u32 { KeyCode.L }
+	else if code == 13u32 { KeyCode.M }
+	else if code == 14u32 { KeyCode.N }
+	else if code == 15u32 { KeyCode.O }
+	else if code == 16u32 { KeyCode.P }
+	else if code == 17u32 { KeyCode.Q }
+	else if code == 18u32 { KeyCode.R }
+	else if code == 19u32 { KeyCode.S }
+	else if code == 20u32 { KeyCode.T }
+	else if code == 21u32 { KeyCode.U }
+	else if code == 22u32 { KeyCode.V }
+	else if code == 23u32 { KeyCode.W }
+	else if code == 24u32 { KeyCode.X }
+	else if code == 25u32 { KeyCode.Y }
+	else if code == 26u32 { KeyCode.Z }
+	else if code == 27u32 { KeyCode.Digit0 }
+	else if code == 28u32 { KeyCode.Digit1 }
+	else if code == 29u32 { KeyCode.Digit2 }
+	else if code == 30u32 { KeyCode.Digit3 }
+	else if code == 31u32 { KeyCode.Digit4 }
+	else if code == 32u32 { KeyCode.Digit5 }
+	else if code == 33u32 { KeyCode.Digit6 }
+	else if code == 34u32 { KeyCode.Digit7 }
+	else if code == 35u32 { KeyCode.Digit8 }
+	else if code == 36u32 { KeyCode.Digit9 }
+	else if code == 37u32 { KeyCode.Space }
+	else if code == 38u32 { KeyCode.Enter }
+	else if code == 39u32 { KeyCode.Escape }
+	else if code == 40u32 { KeyCode.Tab }
+	else if code == 41u32 { KeyCode.Backspace }
+	else if code == 42u32 { KeyCode.Delete }
+	else if code == 43u32 { KeyCode.Left }
+	else if code == 44u32 { KeyCode.Right }
+	else if code == 45u32 { KeyCode.Up }
+	else if code == 46u32 { KeyCode.Down }
+	else if code == 47u32 { KeyCode.LeftShift }
+	else if code == 48u32 { KeyCode.RightShift }
+	else if code == 49u32 { KeyCode.LeftCtrl }
+	else if code == 50u32 { KeyCode.RightCtrl }
+	else if code == 51u32 { KeyCode.LeftAlt }
+	else if code == 52u32 { KeyCode.RightAlt }
+	else if code == 53u32 { KeyCode.Minus }
+	else if code == 54u32 { KeyCode.Equals }
+	else if code == 55u32 { KeyCode.LeftBracket }
+	else if code == 56u32 { KeyCode.RightBracket }
+	else if code == 57u32 { KeyCode.F1 }
+	else if code == 58u32 { KeyCode.F2 }
+	else if code == 59u32 { KeyCode.F3 }
+	else if code == 60u32 { KeyCode.F4 }
+	else if code == 61u32 { KeyCode.F5 }
+	else if code == 62u32 { KeyCode.F6 }
+	else if code == 63u32 { KeyCode.F7 }
+	else if code == 64u32 { KeyCode.F8 }
+	else if code == 65u32 { KeyCode.F9 }
+	else if code == 66u32 { KeyCode.F10 }
+	else if code == 67u32 { KeyCode.F11 }
+	else if code == 68u32 { KeyCode.F12 }
+	else { KeyCode.Unknown }
+}
+
+pub enum MouseButton {
+	Unknown,
+	Left,
+	Right,
+	Middle,
+	X1,
+	X2,
+}
+
+pub fn mouse_button_to_u32(btn: MouseButton) -> u32 {
+	match btn {
+		MouseButton.Unknown => 0u32,
+		MouseButton.Left => 1u32,
+		MouseButton.Right => 2u32,
+		MouseButton.Middle => 3u32,
+		MouseButton.X1 => 4u32,
+		MouseButton.X2 => 5u32,
+	}
+}
+
+pub fn mouse_button_from_u32(code: u32) -> MouseButton {
+	if code == 1u32 { MouseButton.Left }
+	else if code == 2u32 { MouseButton.Right }
+	else if code == 3u32 { MouseButton.Middle }
+	else if code == 4u32 { MouseButton.X1 }
+	else if code == 5u32 { MouseButton.X2 }
+	else { MouseButton.Unknown }
+}
+
+pub struct RawInputEvent {
+	pub kind: u32,
+	pub code: u32,
+	pub modifiers: u32,
+	pub flags: u32,
+	pub x: f32,
+	pub y: f32,
+	pub dx: f32,
+	pub dy: f32,
+}
+
+impl RawInputEvent {
+	pub fn empty() -> RawInputEvent {
+		RawInputEvent {
+			kind: event_kind_none(),
+			code: 0u32,
+			modifiers: 0u32,
+			flags: 0u32,
+			x: 0.0f32,
+			y: 0.0f32,
+			dx: 0.0f32,
+			dy: 0.0f32,
+		}
+	}
+
+	pub fn key_down(key: KeyCode, repeat: bool) -> RawInputEvent {
+		let flags: u32 = if repeat { flag_repeat() } else { 0u32 };
+		RawInputEvent {
+			kind: event_kind_key_down(),
+			code: key_code_to_u32(key),
+			modifiers: 0u32,
+			flags: flags,
+			x: 0.0f32,
+			y: 0.0f32,
+			dx: 0.0f32,
+			dy: 0.0f32,
+		}
+	}
+
+	pub fn key_up(key: KeyCode) -> RawInputEvent {
+		RawInputEvent {
+			kind: event_kind_key_up(),
+			code: key_code_to_u32(key),
+			modifiers: 0u32,
+			flags: 0u32,
+			x: 0.0f32,
+			y: 0.0f32,
+			dx: 0.0f32,
+			dy: 0.0f32,
+		}
+	}
+
+	pub fn mouse_down(btn: MouseButton, x: f32, y: f32) -> RawInputEvent {
+		RawInputEvent {
+			kind: event_kind_mouse_button_down(),
+			code: mouse_button_to_u32(btn),
+			modifiers: 0u32,
+			flags: 1u32,
+			x: x,
+			y: y,
+			dx: 0.0f32,
+			dy: 0.0f32,
+		}
+	}
+
+	pub fn mouse_up(btn: MouseButton, x: f32, y: f32) -> RawInputEvent {
+		RawInputEvent {
+			kind: event_kind_mouse_button_up(),
+			code: mouse_button_to_u32(btn),
+			modifiers: 0u32,
+			flags: 1u32,
+			x: x,
+			y: y,
+			dx: 0.0f32,
+			dy: 0.0f32,
+		}
+	}
+
+	pub fn mouse_motion(x: f32, y: f32, dx: f32, dy: f32) -> RawInputEvent {
+		RawInputEvent {
+			kind: event_kind_mouse_motion(),
+			code: 0u32,
+			modifiers: 0u32,
+			flags: 0u32,
+			x: x,
+			y: y,
+			dx: dx,
+			dy: dy,
+		}
+	}
+
+	pub fn mouse_wheel(dx: f32, dy: f32) -> RawInputEvent {
+		RawInputEvent {
+			kind: event_kind_mouse_wheel(),
+			code: 0u32,
+			modifiers: 0u32,
+			flags: 0u32,
+			x: 0.0f32,
+			y: 0.0f32,
+			dx: dx,
+			dy: dy,
+		}
+	}
+
+	pub fn window_resized(
+		logical_w: u32,
+		logical_h: u32,
+		pixel_w: u32,
+		pixel_h: u32,
+	) -> RawInputEvent {
+		RawInputEvent {
+			kind: event_kind_window_resized(),
+			code: logical_w,
+			modifiers: logical_h,
+			flags: 0u32,
+			x: pixel_w as f32,
+			y: pixel_h as f32,
+			dx: 0.0f32,
+			dy: 0.0f32,
+		}
+	}
+
+	pub fn focus_lost() -> RawInputEvent {
+		RawInputEvent {
+			kind: event_kind_window_focus_lost(),
+			code: 0u32,
+			modifiers: 0u32,
+			flags: 0u32,
+			x: 0.0f32,
+			y: 0.0f32,
+			dx: 0.0f32,
+			dy: 0.0f32,
+		}
+	}
+
+	pub fn focus_gained() -> RawInputEvent {
+		RawInputEvent {
+			kind: event_kind_window_focus_gained(),
+			code: 0u32,
+			modifiers: 0u32,
+			flags: 0u32,
+			x: 0.0f32,
+			y: 0.0f32,
+			dx: 0.0f32,
+			dy: 0.0f32,
+		}
+	}
+
+	pub fn quit() -> RawInputEvent {
+		RawInputEvent {
+			kind: event_kind_quit(),
+			code: 0u32,
+			modifiers: 0u32,
+			flags: 0u32,
+			x: 0.0f32,
+			y: 0.0f32,
+			dx: 0.0f32,
+			dy: 0.0f32,
+		}
+	}
+}
+
+pub struct InputState {
+	keys_down: [bool; 128],
+	keys_just_pressed: [bool; 128],
+	keys_just_released: [bool; 128],
+	keys_repeated: [bool; 128],
+	mouse_down: [bool; 8],
+	mouse_just_pressed: [bool; 8],
+	mouse_just_released: [bool; 8],
+	mouse_x: f32,
+	mouse_y: f32,
+	mouse_dx: f32,
+	mouse_dy: f32,
+	scroll_dx: f32,
+	scroll_dy: f32,
+	focused: bool,
+	focus_lost_this_frame: bool,
+	focus_gained_this_frame: bool,
+	resized_this_frame: bool,
+	resized_logical: window.Extent2D,
+	resized_pixel: window.Extent2D,
+	quit_flag: bool,
+}
+
+impl InputState {
+	pub fn new() -> InputState {
+		InputState {
+			keys_down: [false; 128],
+			keys_just_pressed: [false; 128],
+			keys_just_released: [false; 128],
+			keys_repeated: [false; 128],
+			mouse_down: [false; 8],
+			mouse_just_pressed: [false; 8],
+			mouse_just_released: [false; 8],
+			mouse_x: 0.0f32,
+			mouse_y: 0.0f32,
+			mouse_dx: 0.0f32,
+			mouse_dy: 0.0f32,
+			scroll_dx: 0.0f32,
+			scroll_dy: 0.0f32,
+			focused: true,
+			focus_lost_this_frame: false,
+			focus_gained_this_frame: false,
+			resized_this_frame: false,
+			resized_logical: window.Extent2D { width: 0u32, height: 0u32 },
+			resized_pixel: window.Extent2D { width: 0u32, height: 0u32 },
+			quit_flag: false,
+		}
+	}
+
+	pub fn begin_frame(self: &mut InputState) -> () {
+		for i in 0usize..key_capacity() {
+			self.keys_just_pressed[i] = false;
+			self.keys_just_released[i] = false;
+			self.keys_repeated[i] = false;
+		}
+		for i in 0usize..mouse_button_capacity() {
+			self.mouse_just_pressed[i] = false;
+			self.mouse_just_released[i] = false;
+		}
+		self.mouse_dx = 0.0f32;
+		self.mouse_dy = 0.0f32;
+		self.scroll_dx = 0.0f32;
+		self.scroll_dy = 0.0f32;
+		self.focus_lost_this_frame = false;
+		self.focus_gained_this_frame = false;
+		self.resized_this_frame = false;
+	}
+
+	pub fn apply_raw_event(self: &mut InputState, ev: &RawInputEvent) -> () {
+		let k: u32 = ev.kind;
+		if k == event_kind_key_down() {
+			let idx: usize = ev.code as usize;
+			if idx > 0usize && idx < key_capacity() {
+				let is_rep: bool = (ev.flags & flag_repeat()) != 0u32;
+				if is_rep {
+					self.keys_repeated[idx] = true;
+					self.keys_down[idx] = true;
+				} else {
+					if !self.keys_down[idx] {
+						self.keys_just_pressed[idx] = true;
+					}
+					self.keys_down[idx] = true;
+				}
+			}
+		} else if k == event_kind_key_up() {
+			let idx: usize = ev.code as usize;
+			if idx > 0usize && idx < key_capacity() {
+				if self.keys_down[idx] {
+					self.keys_just_released[idx] = true;
+				}
+				self.keys_down[idx] = false;
+			}
+		} else if k == event_kind_mouse_button_down() {
+			let idx: usize = ev.code as usize;
+			if idx > 0usize && idx < mouse_button_capacity() {
+				if !self.mouse_down[idx] {
+					self.mouse_just_pressed[idx] = true;
+				}
+				self.mouse_down[idx] = true;
+				self.mouse_x = ev.x;
+				self.mouse_y = ev.y;
+			}
+		} else if k == event_kind_mouse_button_up() {
+			let idx: usize = ev.code as usize;
+			if idx > 0usize && idx < mouse_button_capacity() {
+				if self.mouse_down[idx] {
+					self.mouse_just_released[idx] = true;
+				}
+				self.mouse_down[idx] = false;
+				self.mouse_x = ev.x;
+				self.mouse_y = ev.y;
+			}
+		} else if k == event_kind_mouse_motion() {
+			self.mouse_x = ev.x;
+			self.mouse_y = ev.y;
+			self.mouse_dx = self.mouse_dx + ev.dx;
+			self.mouse_dy = self.mouse_dy + ev.dy;
+		} else if k == event_kind_mouse_wheel() {
+			self.scroll_dx = self.scroll_dx + ev.dx;
+			self.scroll_dy = self.scroll_dy + ev.dy;
+		} else if k == event_kind_window_resized() {
+			let pw: u32 = if ev.x > 0.0f32 { ev.x as u32 } else { 0u32 };
+			let ph: u32 = if ev.y > 0.0f32 { ev.y as u32 } else { 0u32 };
+			self.resized_logical = window.Extent2D {
+				width: ev.code,
+				height: ev.modifiers,
+			};
+			self.resized_pixel = window.Extent2D {
+				width: pw,
+				height: ph,
+			};
+			self.resized_this_frame = true;
+		} else if k == event_kind_window_focus_lost() {
+			self.focused = false;
+			self.focus_lost_this_frame = true;
+			for i in 1usize..key_capacity() {
+				if self.keys_down[i] {
+					self.keys_down[i] = false;
+					self.keys_just_released[i] = true;
+				}
+			}
+			for i in 1usize..mouse_button_capacity() {
+				if self.mouse_down[i] {
+					self.mouse_down[i] = false;
+					self.mouse_just_released[i] = true;
+				}
+			}
+		} else if k == event_kind_window_focus_gained() {
+			self.focused = true;
+			self.focus_gained_this_frame = true;
+		} else if k == event_kind_quit() {
+			self.quit_flag = true;
+		}
+	}
+
+	pub fn is_down(self: &InputState, key: KeyCode) -> bool {
+		let idx: usize = key_code_to_u32(key) as usize;
+		if idx > 0usize && idx < key_capacity() {
+			self.keys_down[idx]
+		} else {
+			false
+		}
+	}
+
+	pub fn just_pressed(self: &InputState, key: KeyCode) -> bool {
+		let idx: usize = key_code_to_u32(key) as usize;
+		if idx > 0usize && idx < key_capacity() {
+			self.keys_just_pressed[idx]
+		} else {
+			false
+		}
+	}
+
+	pub fn just_released(self: &InputState, key: KeyCode) -> bool {
+		let idx: usize = key_code_to_u32(key) as usize;
+		if idx > 0usize && idx < key_capacity() {
+			self.keys_just_released[idx]
+		} else {
+			false
+		}
+	}
+
+	pub fn is_repeated(self: &InputState, key: KeyCode) -> bool {
+		let idx: usize = key_code_to_u32(key) as usize;
+		if idx > 0usize && idx < key_capacity() {
+			self.keys_repeated[idx]
+		} else {
+			false
+		}
+	}
+
+	pub fn is_mouse_down(self: &InputState, btn: MouseButton) -> bool {
+		let idx: usize = mouse_button_to_u32(btn) as usize;
+		if idx > 0usize && idx < mouse_button_capacity() {
+			self.mouse_down[idx]
+		} else {
+			false
+		}
+	}
+
+	pub fn mouse_just_pressed(self: &InputState, btn: MouseButton) -> bool {
+		let idx: usize = mouse_button_to_u32(btn) as usize;
+		if idx > 0usize && idx < mouse_button_capacity() {
+			self.mouse_just_pressed[idx]
+		} else {
+			false
+		}
+	}
+
+	pub fn mouse_just_released(self: &InputState, btn: MouseButton) -> bool {
+		let idx: usize = mouse_button_to_u32(btn) as usize;
+		if idx > 0usize && idx < mouse_button_capacity() {
+			self.mouse_just_released[idx]
+		} else {
+			false
+		}
+	}
+
+	pub fn mouse_position(self: &InputState) -> math.Vec2 {
+		math.Vec2.new(self.mouse_x, self.mouse_y)
+	}
+
+	pub fn mouse_delta(self: &InputState) -> math.Vec2 {
+		math.Vec2.new(self.mouse_dx, self.mouse_dy)
+	}
+
+	pub fn scroll_delta(self: &InputState) -> math.Vec2 {
+		math.Vec2.new(self.scroll_dx, self.scroll_dy)
+	}
+
+	pub fn has_focus(self: &InputState) -> bool {
+		self.focused
+	}
+
+	pub fn focus_lost(self: &InputState) -> bool {
+		self.focus_lost_this_frame
+	}
+
+	pub fn focus_gained(self: &InputState) -> bool {
+		self.focus_gained_this_frame
+	}
+
+	pub fn was_resized(self: &InputState) -> bool {
+		self.resized_this_frame
+	}
+
+	pub fn resized_extent(self: &InputState) -> window.Extent2D {
+		window.Extent2D {
+			width: self.resized_logical.width,
+			height: self.resized_logical.height,
+		}
+	}
+
+	pub fn resized_pixel_extent(self: &InputState) -> window.Extent2D {
+		window.Extent2D {
+			width: self.resized_pixel.width,
+			height: self.resized_pixel.height,
+		}
+	}
+
+	pub fn quit_requested(self: &InputState) -> bool {
+		self.quit_flag
+	}
+}

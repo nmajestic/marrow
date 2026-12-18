@@ -1,0 +1,627 @@
+mod marrow;
+use marrow.error.{PlatformError, CatchPlatformError};
+use marrow.effects.{
+	Clock,
+	Input,
+	Window,
+	clock_now_nanos,
+	window_should_close,
+	window_request_close,
+	window_begin_clear,
+	window_end_frame,
+	SdlClockState,
+	SdlClock,
+	SdlInput,
+	SdlWindowState,
+	SdlWindow,
+	ReplayClockState,
+	ReplayClock,
+	ReplayInputState,
+	ReplayInput,
+	ReplayWindowState,
+	ReplayWindow,
+};
+use marrow.input.{KeyCode, RawInputEvent, InputState};
+use marrow.camera.Camera2D;
+use marrow.math.{Vec2, clamp_f32};
+use marrow.loop.{FixedTimestepLoop, advance_from_clock};
+
+struct SimSnapshot {
+	pos_x: f64,
+	pos_y: f64,
+	vel_x: f64,
+	vel_y: f64,
+	cam_x: f32,
+	cam_y: f32,
+	cam_zoom: f32,
+	cam_rot: f32,
+	alpha: f64,
+	total_steps: u64,
+	frames_run: u64,
+	clamped_frames: u64,
+	view_proj_m: [f32; 16],
+}
+
+impl SimSnapshot {
+	fn zero() -> SimSnapshot {
+		SimSnapshot {
+			pos_x: 0.0,
+			pos_y: 0.0,
+			vel_x: 0.0,
+			vel_y: 0.0,
+			cam_x: 0.0f32,
+			cam_y: 0.0f32,
+			cam_zoom: 1.0f32,
+			cam_rot: 0.0f32,
+			alpha: 0.0,
+			total_steps: 0u64,
+			frames_run: 0u64,
+			clamped_frames: 0u64,
+			view_proj_m: [0.0f32; 16],
+		}
+	}
+}
+
+fn bits_eq_f64(a: f64, b: f64) -> bool {
+	blood_float64_to_bits(a) == blood_float64_to_bits(b)
+}
+
+fn bits_eq_f32(a: f32, b: f32) -> bool {
+	blood_float64_to_bits(a as f64) == blood_float64_to_bits(b as f64)
+}
+
+fn check_bits_f64(label: &str, got: f64, want: f64) -> bool {
+	if !bits_eq_f64(got, want) {
+		eprint_str("FAIL: ");
+		eprint_str(label);
+		eprint_str(" bit mismatch got=");
+		eprint_str(f64_to_string(got));
+		eprint_str(" want=");
+		eprint_str(f64_to_string(want));
+		eprint_str("\n");
+		return false;
+	}
+	true
+}
+
+fn check_bits_f32(label: &str, got: f32, want: f32) -> bool {
+	if !bits_eq_f32(got, want) {
+		eprint_str("FAIL: ");
+		eprint_str(label);
+		eprint_str(" bit mismatch got=");
+		eprint_str(f32_to_string(got));
+		eprint_str(" want=");
+		eprint_str(f32_to_string(want));
+		eprint_str("\n");
+		return false;
+	}
+	true
+}
+
+fn check_u64(label: &str, got: u64, want: u64) -> bool {
+	if got != want {
+		eprint_str("FAIL: ");
+		eprint_str(label);
+		eprint_str(" got=");
+		print_int(got as i32);
+		eprint_str(" want=");
+		println_int(want as i32);
+		return false;
+	}
+	true
+}
+
+fn check_u32(label: &str, got: u32, want: u32) -> bool {
+	if got != want {
+		eprint_str("FAIL: ");
+		eprint_str(label);
+		eprint_str(" got=");
+		print_int(got as i32);
+		eprint_str(" want=");
+		println_int(want as i32);
+		return false;
+	}
+	true
+}
+
+fn check_usize(label: &str, got: usize, want: usize) -> bool {
+	if got != want {
+		eprint_str("FAIL: ");
+		eprint_str(label);
+		eprint_str(" got=");
+		print_int(got as i32);
+		eprint_str(" want=");
+		println_int(want as i32);
+		return false;
+	}
+	true
+}
+
+fn is_none_loop(opt: Option<FixedTimestepLoop>) -> bool {
+	match opt {
+		Option.None => true,
+		Option.Some(_) => false,
+	}
+}
+
+fn run_sim(out: &mut SimSnapshot) -> i32 / {Clock, Input, Window, PlatformError} {
+	let fixed_dt: f64 = 0.015625;
+	let mut stepper = FixedTimestepLoop.new(fixed_dt, 0.25, 64u32);
+	let mut inp = InputState.new();
+	let mut cam = Camera2D.new(800.0f32, 600.0f32);
+
+	let mut pos_x: f64 = 0.0;
+	let mut pos_y: f64 = 0.0;
+	let mut vel_x: f64 = 0.0;
+	let mut vel_y: f64 = 0.0;
+	let mut frames_run: u64 = 0u64;
+	let mut prev_now_ns: u64 = clock_now_nanos();
+
+	let accel: f64 = 16.0;
+	let damping: f64 = 0.9375;
+	let pan_speed: f32 = 128.0f32;
+	let rot_speed: f32 = 1.5f64 as f32;
+
+	while true {
+		if window_should_close() {
+			break;
+		}
+		let _ev: i32 = perform Input.poll_input(&mut inp);
+		if inp.quit_requested() {
+			window_request_close();
+			break;
+		}
+		if inp.was_resized() {
+			let logical = inp.resized_extent();
+			let pixel = inp.resized_pixel_extent();
+			let _ok: bool = cam.set_viewport_from_extents(&logical, &pixel);
+		}
+		let scroll = inp.scroll_delta();
+		if scroll.y != 0.0f32 {
+			let next_zoom: f32 = clamp_f32(
+				cam.zoom() + scroll.y * 0.25f32,
+				0.25f32,
+				8.0f32,
+			);
+			let _zok: bool = cam.set_zoom(next_zoom);
+		}
+
+		let _dt: f64 = advance_from_clock(&mut stepper);
+		let now_ns: u64 = clock_now_nanos();
+		if now_ns < prev_now_ns {
+			return 99;
+		}
+		prev_now_ns = now_ns;
+		while stepper.step() {
+			let dt: f64 = stepper.fixed_dt();
+			let dt_f32: f32 = stepper.fixed_dt_f32();
+			let mut ax: f64 = 0.0;
+			let mut ay: f64 = 0.0;
+			let mut pan_x: f32 = 0.0f32;
+			let mut pan_y: f32 = 0.0f32;
+
+			if inp.is_down(KeyCode.D) {
+				ax = ax + accel;
+				pan_x = pan_x + pan_speed * dt_f32;
+			}
+			if inp.is_down(KeyCode.A) {
+				ax = ax - 12.0;
+				pan_x = pan_x - pan_speed * 0.5f32 * dt_f32;
+			}
+			if inp.is_down(KeyCode.W) {
+				ay = ay + 8.0;
+				pan_y = pan_y + pan_speed * 0.5f32 * dt_f32;
+			}
+			if inp.is_down(KeyCode.S) {
+				ay = ay - 8.0;
+				pan_y = pan_y - pan_speed * 0.5f32 * dt_f32;
+			}
+
+			vel_x = (vel_x + ax * dt) * damping;
+			vel_y = (vel_y + ay * dt) * damping;
+			pos_x = pos_x + vel_x * dt;
+			pos_y = pos_y + vel_y * dt;
+
+			cam.pan(Vec2.new(pan_x, pan_y));
+			if inp.is_down(KeyCode.E) {
+				cam.rotate_by(rot_speed * dt_f32);
+			}
+		}
+
+		let cr: f32 = clamp_f32(0.125f32 + (pos_x as f32) * 0.25f32, 0.0f32, 1.0f32);
+		let cg: f32 = clamp_f32(0.25f32 + (pos_y as f32) * 0.25f32, 0.0f32, 1.0f32);
+		let cb: f32 = clamp_f32(cam.zoom() * 0.125f32, 0.0f32, 1.0f32);
+		let clear = marrow.window.ClearColor.rgba(cr, cg, cb, 1.0f32);
+		let _bc: i32 = window_begin_clear(&clear);
+		let _ef: i32 = window_end_frame();
+		frames_run = frames_run + 1u64;
+	}
+
+	let cam_pos = cam.position();
+	let vp = cam.view_proj();
+	out.pos_x = pos_x;
+	out.pos_y = pos_y;
+	out.vel_x = vel_x;
+	out.vel_y = vel_y;
+	out.cam_x = cam_pos.x;
+	out.cam_y = cam_pos.y;
+	out.cam_zoom = cam.zoom();
+	out.cam_rot = cam.rotation();
+	out.alpha = stepper.alpha();
+	out.total_steps = stepper.total_steps();
+	out.frames_run = frames_run;
+	out.clamped_frames = stepper.clamped_frames();
+	for i in 0usize..16usize {
+		out.view_proj_m[i] = vp.m[i];
+	}
+	0
+}
+
+fn compare_snapshots(label: &str, a: &SimSnapshot, b: &SimSnapshot) -> bool {
+	let mut ok: bool = true;
+	if !check_bits_f64(label, a.pos_x, b.pos_x) { ok = false; }
+	if !check_bits_f64(label, a.pos_y, b.pos_y) { ok = false; }
+	if !check_bits_f64(label, a.vel_x, b.vel_x) { ok = false; }
+	if !check_bits_f64(label, a.vel_y, b.vel_y) { ok = false; }
+	if !check_bits_f32(label, a.cam_x, b.cam_x) { ok = false; }
+	if !check_bits_f32(label, a.cam_y, b.cam_y) { ok = false; }
+	if !check_bits_f32(label, a.cam_zoom, b.cam_zoom) { ok = false; }
+	if !check_bits_f32(label, a.cam_rot, b.cam_rot) { ok = false; }
+	if !check_bits_f64(label, a.alpha, b.alpha) { ok = false; }
+	if !check_u64(label, a.total_steps, b.total_steps) { ok = false; }
+	if !check_u64(label, a.clamped_frames, b.clamped_frames) { ok = false; }
+	for i in 0usize..16usize {
+		if !bits_eq_f32(a.view_proj_m[i], b.view_proj_m[i]) {
+			eprint_str("FAIL: ");
+			eprint_str(label);
+			eprint_str(" view_proj.m[");
+			print_int(i as i32);
+			eprint_str("] bit mismatch got=");
+			eprint_str(f32_to_string(a.view_proj_m[i]));
+			eprint_str(" want=");
+			eprint_str(f32_to_string(b.view_proj_m[i]));
+			eprint_str("\n");
+			ok = false;
+		}
+	}
+	ok
+}
+
+fn test_fixed_timestep_loop() -> i32 {
+	let bad_zero = FixedTimestepLoop.try_new(0.0, 0.25, 4u32);
+	if !is_none_loop(bad_zero) {
+		eprint_str("FAIL: try_new accepted fixed_dt == 0.0\n");
+		return 10;
+	}
+	let bad_neg = FixedTimestepLoop.try_new(-0.015625, 0.25, 4u32);
+	if !is_none_loop(bad_neg) {
+		eprint_str("FAIL: try_new accepted fixed_dt < 0.0\n");
+		return 11;
+	}
+	let bad_max_dt = FixedTimestepLoop.try_new(0.015625, 0.0078125, 4u32);
+	if !is_none_loop(bad_max_dt) {
+		eprint_str("FAIL: try_new accepted max_frame_dt < fixed_dt\n");
+		return 12;
+	}
+	let bad_steps = FixedTimestepLoop.try_new(0.015625, 0.25, 0u32);
+	if !is_none_loop(bad_steps) {
+		eprint_str("FAIL: try_new accepted max_steps_per_frame == 0\n");
+		return 13;
+	}
+	let good_opt = FixedTimestepLoop.try_new(0.015625, 0.25, 4u32);
+	if is_none_loop(good_opt) {
+		eprint_str("FAIL: try_new rejected valid args\n");
+		return 14;
+	}
+
+	let mut neg_loop = FixedTimestepLoop.new(0.015625, 0.25, 8u32);
+	let clamped_neg: f64 = neg_loop.begin_frame(-0.5);
+	if !check_bits_f64("neg.clamped_dt", clamped_neg, 0.0) { return 20; }
+	let mut neg_steps: u32 = 0u32;
+	while neg_loop.step() {
+		neg_steps = neg_steps + 1u32;
+	}
+	if !check_u32("neg.steps", neg_steps, 0u32) { return 21; }
+	if !check_u32("neg.frame_steps", neg_loop.frame_steps(), 0u32) { return 22; }
+	if !check_u64("neg.total_steps", neg_loop.total_steps(), 0u64) { return 23; }
+	if !check_bits_f64("neg.alpha", neg_loop.alpha(), 0.0) { return 24; }
+	if !check_bits_f32("neg.alpha_f32", neg_loop.alpha_f32(), 0.0f32) { return 25; }
+
+	// 3. Exact binary fractional steps: fixed_dt = 1/64, dt = 2.5/64 -> 2 steps, alpha = 0.5
+	let mut frac_loop = FixedTimestepLoop.new(0.015625, 0.25, 8u32);
+	let frac_dt: f64 = frac_loop.begin_frame(0.0390625);
+	if !check_bits_f64("frac.clamped_dt", frac_dt, 0.0390625) { return 30; }
+	let mut frac_steps: u32 = 0u32;
+	while frac_loop.step() {
+		frac_steps = frac_steps + 1u32;
+	}
+	if !check_u32("frac.steps", frac_steps, 2u32) { return 31; }
+	if !check_u32("frac.frame_steps", frac_loop.frame_steps(), 2u32) { return 32; }
+	if !check_u64("frac.total_steps", frac_loop.total_steps(), 2u64) { return 33; }
+	if !check_bits_f64("frac.accumulator", frac_loop.accumulator(), 0.0078125) { return 34; }
+	if !check_bits_f64("frac.alpha", frac_loop.alpha(), 0.5) { return 35; }
+	if !check_bits_f32("frac.alpha_f32", frac_loop.alpha_f32(), 0.5f32) { return 36; }
+	if !check_bits_f64("frac.simulated_time", frac_loop.simulated_time(), 0.03125) { return 37; }
+	if !check_u64("frac.clamped_frames", frac_loop.clamped_frames(), 0u64) { return 38; }
+
+	let mut spike_loop = FixedTimestepLoop.new(0.015625, 0.25, 4u32);
+	let clamped_spike: f64 = spike_loop.begin_frame(10.0);
+	if !check_bits_f64("spike.clamped_dt", clamped_spike, 0.25) { return 40; }
+	let mut spike_steps: u32 = 0u32;
+	while spike_loop.step() {
+		spike_steps = spike_steps + 1u32;
+	}
+	if !check_u32("spike.steps", spike_steps, 4u32) { return 41; }
+	if !check_u32("spike.frame_steps", spike_loop.frame_steps(), 4u32) { return 42; }
+	if !check_u64("spike.total_steps", spike_loop.total_steps(), 4u64) { return 43; }
+	if !check_bits_f64("spike.accumulator", spike_loop.accumulator(), 0.0) { return 44; }
+	if !check_bits_f64("spike.alpha", spike_loop.alpha(), 0.0) { return 45; }
+	if spike_loop.clamped_frames() == 0u64 {
+		eprint_str("FAIL: spike did not increment clamped_frames\n");
+		return 46;
+	}
+
+	let prev_clamped: u64 = spike_loop.clamped_frames();
+	let next_dt: f64 = spike_loop.begin_frame(0.015625);
+	if !check_bits_f64("post_spike.dt", next_dt, 0.015625) { return 47; }
+	let mut post_steps: u32 = 0u32;
+	while spike_loop.step() {
+		post_steps = post_steps + 1u32;
+	}
+	if !check_u32("post_spike.steps", post_steps, 1u32) { return 48; }
+	if !check_u64("post_spike.total_steps", spike_loop.total_steps(), 5u64) { return 49; }
+	if !check_bits_f64("post_spike.alpha", spike_loop.alpha(), 0.0) { return 50; }
+	if !check_u64("post_spike.clamped_frames", spike_loop.clamped_frames(), prev_clamped) { return 51; }
+
+	println_str("ok: FixedTimestepLoop validation, binary steps, and spiral-of-death clamping");
+	0
+}
+
+fn push_phase_inputs(inp: &mut ReplayInputState, phase1_frame: usize, phase2_frame: usize) {
+	inp.push_event_for_frame(phase1_frame, RawInputEvent.key_down(KeyCode.D, false));
+	inp.push_event_for_frame(phase1_frame, RawInputEvent.key_down(KeyCode.W, false));
+	inp.push_event_for_frame(phase1_frame, RawInputEvent.mouse_wheel(0.0f32, 1.0f32));
+
+	inp.push_event_for_frame(phase2_frame, RawInputEvent.key_up(KeyCode.D));
+	inp.push_event_for_frame(phase2_frame, RawInputEvent.key_down(KeyCode.A, false));
+	inp.push_event_for_frame(phase2_frame, RawInputEvent.key_down(KeyCode.E, false));
+	inp.push_event_for_frame(
+		phase2_frame,
+		RawInputEvent.window_resized(1024u32, 768u32, 2048u32, 1536u32),
+	);
+}
+
+fn push_jittery_deltas(clock: &mut ReplayClockState) {
+	// Phase 1: 10 frames summing to 32 * 0.015625 = 0.5 exactly
+	clock.push_delta_seconds(0.046875);
+	clock.push_delta_seconds(0.015625);
+	clock.push_delta_seconds(0.078125);
+	clock.push_delta_seconds(0.03125);
+	clock.push_delta_seconds(0.0625);
+	clock.push_delta_seconds(0.015625);
+	clock.push_delta_seconds(0.09375);
+	clock.push_delta_seconds(0.03125);
+	clock.push_delta_seconds(0.046875);
+	clock.push_delta_seconds(0.078125);
+
+	// Phase 2: 10 frames summing to 32 * 0.015625 = 0.5 exactly
+	clock.push_delta_seconds(0.0625);
+	clock.push_delta_seconds(0.015625);
+	clock.push_delta_seconds(0.046875);
+	clock.push_delta_seconds(0.09375);
+	clock.push_delta_seconds(0.03125);
+	clock.push_delta_seconds(0.078125);
+	clock.push_delta_seconds(0.015625);
+	clock.push_delta_seconds(0.0625);
+	clock.push_delta_seconds(0.03125);
+	clock.push_delta_seconds(0.0625);
+}
+
+fn run_replay_win(
+	win_state: &mut ReplayWindowState,
+	out: &mut SimSnapshot,
+) -> i32 / {Clock, Input, PlatformError} {
+	with ReplayWindow { state: win_state } handle {
+		run_sim(out)
+	}
+}
+
+fn run_replay_input(
+	input_state: &mut ReplayInputState,
+	win_state: &mut ReplayWindowState,
+	out: &mut SimSnapshot,
+) -> i32 / {Clock, PlatformError} {
+	with ReplayInput { state: input_state } handle {
+		run_replay_win(win_state, out)
+	}
+}
+
+fn run_replay_clock(
+	clock_state: &mut ReplayClockState,
+	input_state: &mut ReplayInputState,
+	win_state: &mut ReplayWindowState,
+	out: &mut SimSnapshot,
+) -> i32 / {PlatformError} {
+	with ReplayClock { state: clock_state } handle {
+		run_replay_input(input_state, win_state, out)
+	}
+}
+
+fn run_replay(
+	clock_state: &mut ReplayClockState,
+	input_state: &mut ReplayInputState,
+	win_state: &mut ReplayWindowState,
+	out: &mut SimSnapshot,
+) -> i32 {
+	with CatchPlatformError {} handle {
+		run_replay_clock(clock_state, input_state, win_state, out)
+	}
+}
+
+fn test_bit_identical_determinism() -> i32 {
+	let mut clock_a = ReplayClockState.new();
+	for _i in 0usize..64usize {
+		clock_a.push_delta_seconds(0.015625);
+	}
+	let mut inp_a = ReplayInputState.new();
+	push_phase_inputs(&mut inp_a, 0usize, 32usize);
+	let mut win_a = ReplayWindowState.new(800u32, 600u32, 800u32, 600u32, 64u64);
+	let mut snap_a = SimSnapshot.zero();
+	let rc_a: i32 = run_replay(&mut clock_a, &mut inp_a, &mut win_a, &mut snap_a);
+	if rc_a != 0 {
+		eprint_str("FAIL: Run A returned non-zero\n");
+		return 100;
+	}
+	if !check_u64("run_a.frames_rendered", win_a.frames_rendered(), 64u64) { return 101; }
+	if !check_u64("run_a.frames_run", snap_a.frames_run, 64u64) { return 102; }
+	if !check_u64("run_a.total_steps", snap_a.total_steps, 64u64) { return 103; }
+	if !check_u64("run_a.clamped_frames", snap_a.clamped_frames, 0u64) { return 104; }
+	if !check_usize("run_a.clock_cursor", clock_a.cursor(), 64usize) { return 105; }
+	if !check_u64("run_a.elapsed_nanos", clock_a.elapsed_nanos(), 1000000000u64) { return 106; }
+	if !check_usize("run_a.input_cursor", inp_a.cursor(), 33usize) { return 107; }
+
+	if bits_eq_f64(snap_a.pos_x, 0.0) || bits_eq_f64(snap_a.pos_y, 0.0) {
+		eprint_str("FAIL: Run A position did not advance\n");
+		return 108;
+	}
+	if bits_eq_f32(snap_a.cam_zoom, 1.0f32) || bits_eq_f32(snap_a.cam_rot, 0.0f32) {
+		eprint_str("FAIL: Run A camera zoom/rotation did not change\n");
+		return 109;
+	}
+
+	let mut clock_b = ReplayClockState.new();
+	push_jittery_deltas(&mut clock_b);
+	let mut inp_b = ReplayInputState.new();
+	push_phase_inputs(&mut inp_b, 0usize, 10usize);
+	let mut win_b = ReplayWindowState.new(800u32, 600u32, 800u32, 600u32, 20u64);
+	let mut snap_b = SimSnapshot.zero();
+	let rc_b: i32 = run_replay(&mut clock_b, &mut inp_b, &mut win_b, &mut snap_b);
+	if rc_b != 0 {
+		eprint_str("FAIL: Run B returned non-zero\n");
+		return 110;
+	}
+	if !check_u64("run_b.frames_rendered", win_b.frames_rendered(), 20u64) { return 111; }
+	if !check_u64("run_b.frames_run", snap_b.frames_run, 20u64) { return 112; }
+	if !check_u64("run_b.total_steps", snap_b.total_steps, 64u64) { return 113; }
+	if !check_u64("run_b.clamped_frames", snap_b.clamped_frames, 0u64) { return 114; }
+	if !check_usize("run_b.clock_cursor", clock_b.cursor(), 20usize) { return 115; }
+	if !check_u64("run_b.elapsed_nanos", clock_b.elapsed_nanos(), 1000000000u64) { return 116; }
+	if !check_usize("run_b.input_cursor", inp_b.cursor(), 11usize) { return 117; }
+
+	if !compare_snapshots("steady_vs_jittery", &snap_a, &snap_b) {
+		return 120;
+	}
+
+	let mut clock_b2 = ReplayClockState.new();
+	push_jittery_deltas(&mut clock_b2);
+	let mut inp_b2 = ReplayInputState.new();
+	push_phase_inputs(&mut inp_b2, 0usize, 10usize);
+	let mut win_b2 = ReplayWindowState.new(800u32, 600u32, 800u32, 600u32, 20u64);
+	let mut snap_b2 = SimSnapshot.zero();
+	let rc_b2: i32 = run_replay(&mut clock_b2, &mut inp_b2, &mut win_b2, &mut snap_b2);
+	if rc_b2 != 0 {
+		eprint_str("FAIL: Run B2 returned non-zero\n");
+		return 121;
+	}
+	if !check_u64("run_b2.frames_rendered", win_b2.frames_rendered(), 20u64) { return 122; }
+	if !compare_snapshots("jittery_repeat", &snap_b, &snap_b2) {
+		return 123;
+	}
+
+	println_str("ok: bit-identical determinism (64 steady frames vs 20 jittery frames vs repeat)");
+	0
+}
+
+fn run_sdl_win(
+	win: &marrow.window.Window,
+	win_state: &mut SdlWindowState,
+	out: &mut SimSnapshot,
+) -> i32 / {Clock, Input, PlatformError} {
+	with SdlWindow { win: win, state: win_state } handle {
+		run_sim(out)
+	}
+}
+
+fn run_sdl_input(
+	win: &marrow.window.Window,
+	win_state: &mut SdlWindowState,
+	out: &mut SimSnapshot,
+) -> i32 / {Clock, PlatformError} {
+	with SdlInput { win: win } handle {
+		run_sdl_win(win, win_state, out)
+	}
+}
+
+fn run_sdl_clock(
+	win: &marrow.window.Window,
+	clock_state: &mut SdlClockState,
+	win_state: &mut SdlWindowState,
+	out: &mut SimSnapshot,
+) -> i32 / {PlatformError} {
+	with SdlClock { state: clock_state } handle {
+		run_sdl_input(win, win_state, out)
+	}
+}
+
+fn run_sdl_headless(out: &mut SimSnapshot) -> i32 / {PlatformError} {
+	let cfg = marrow.window.WindowConfig.headless(64u32, 64u32, true);
+	let win = marrow.window.Window.create(&cfg);
+	let mut clock_state = SdlClockState.new();
+	let mut win_state = SdlWindowState.new(3u64);
+
+	let rc: i32 = run_sdl_clock(&win, &mut clock_state, &mut win_state, out);
+
+	let rendered: u64 = win_state.frames_rendered();
+	let errs: u32 = win.validation_error_count();
+	let warns: u32 = win.validation_warning_count();
+	win.destroy();
+
+	if rc != 0 {
+		return rc;
+	}
+	if !check_u64("sdl.frames_rendered", rendered, 3u64) {
+		return 301;
+	}
+	if !check_u32("sdl.validation_errors", errs, 0u32) {
+		return 302;
+	}
+	if !check_u32("sdl.validation_warnings", warns, 0u32) {
+		return 303;
+	}
+	0
+}
+
+fn test_sdl_handlers_headless_vulkan() -> i32 {
+	let mut snap = SimSnapshot.zero();
+	let rc: i32 = with CatchPlatformError {} handle {
+		run_sdl_headless(&mut snap)
+	};
+	if rc != 0 {
+		eprint_str("FAIL: test_sdl_handlers_headless_vulkan returned ");
+		println_int(rc);
+		return 200;
+	}
+	let destroy_issues: u32 = marrow.window.last_destroy_validation_issues();
+	if !check_u32("sdl.destroy_validation_issues", destroy_issues, 0u32) {
+		return 201;
+	}
+	println_str("ok: SDL3/Vulkan handlers ran 3 headless frames with 0 validation issues");
+	0
+}
+
+fn main() -> i32 {
+	let r1: i32 = test_fixed_timestep_loop();
+	if r1 != 0 {
+		return r1;
+	}
+	let r2: i32 = test_bit_identical_determinism();
+	if r2 != 0 {
+		return r2;
+	}
+	let r3: i32 = test_sdl_handlers_headless_vulkan();
+	if r3 != 0 {
+		return r3;
+	}
+	println_str("ALL replay_test checks passed");
+	0
+}

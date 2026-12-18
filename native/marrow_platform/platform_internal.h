@@ -8,6 +8,7 @@
 #include <vulkan/vulkan.h>
 
 #define MARROW_MAX_FRAMES_IN_FLIGHT 2u
+#define MARROW_INPUT_RING_CAPACITY 256u
 
 struct MarrowPlatformContext {
 	int headless;
@@ -60,6 +61,11 @@ struct MarrowPlatformContext {
 
 	uint32_t validation_error_count;
 	uint32_t validation_warning_count;
+
+	MarrowRawInputEvent input_ring[MARROW_INPUT_RING_CAPACITY];
+	uint32_t input_head;
+	uint32_t input_count;
+	uint32_t input_dropped;
 };
 
 int32_t marrow_sdl_open_window(MarrowPlatformContext *ctx, const char *title, uint32_t width, uint32_t height);

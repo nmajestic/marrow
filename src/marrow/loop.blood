@@ -1,0 +1,165 @@
+pub struct FixedTimestepLoop {
+	fixed_dt: f64,
+	max_frame_dt: f64,
+	max_steps_per_frame: u32,
+	accumulator: f64,
+	frame_steps: u32,
+	total_steps: u64,
+	clamped_frames: u64,
+}
+
+impl FixedTimestepLoop {
+	pub fn new(
+		fixed_dt: f64,
+		max_frame_dt: f64,
+		max_steps_per_frame: u32,
+	) -> FixedTimestepLoop {
+		let default_dt: f64 = 1.0 / 60.0;
+		let default_max_dt: f64 = 0.25;
+		let safe_fixed_dt: f64 = if fixed_dt > 0.0 {
+			fixed_dt
+		} else {
+			default_dt
+		};
+		let safe_max_frame_dt: f64 = if max_frame_dt >= safe_fixed_dt {
+			max_frame_dt
+		} else if default_max_dt >= safe_fixed_dt {
+			default_max_dt
+		} else {
+			safe_fixed_dt
+		};
+		let safe_max_steps: u32 = if max_steps_per_frame > 0u32 {
+			max_steps_per_frame
+		} else {
+			8u32
+		};
+		FixedTimestepLoop {
+			fixed_dt: safe_fixed_dt,
+			max_frame_dt: safe_max_frame_dt,
+			max_steps_per_frame: safe_max_steps,
+			accumulator: 0.0,
+			frame_steps: 0u32,
+			total_steps: 0u64,
+			clamped_frames: 0u64,
+		}
+	}
+
+	pub fn try_new(
+		fixed_dt: f64,
+		max_frame_dt: f64,
+		max_steps_per_frame: u32,
+	) -> Option<FixedTimestepLoop> {
+		let bad_dt: bool = !(fixed_dt > 0.0);
+		let bad_max_dt: bool = !(max_frame_dt >= fixed_dt);
+		let bad_steps: bool = max_steps_per_frame == 0u32;
+		if bad_dt || bad_max_dt || bad_steps {
+			return Option.None;
+		}
+		Option.Some(FixedTimestepLoop {
+			fixed_dt: fixed_dt,
+			max_frame_dt: max_frame_dt,
+			max_steps_per_frame: max_steps_per_frame,
+			accumulator: 0.0,
+			frame_steps: 0u32,
+			total_steps: 0u64,
+			clamped_frames: 0u64,
+		})
+	}
+
+	pub fn with_hz(hz: f64) -> FixedTimestepLoop {
+		let dt: f64 = if hz > 0.0 {
+			1.0 / hz
+		} else {
+			1.0 / 60.0
+		};
+		FixedTimestepLoop.new(dt, 0.25, 8u32)
+	}
+
+	pub fn begin_frame(self: &mut FixedTimestepLoop, raw_dt: f64) -> f64 {
+		self.frame_steps = 0u32;
+		let mut dt: f64 = if raw_dt >= 0.0 {
+			raw_dt
+		} else {
+			0.0
+		};
+		if dt > self.max_frame_dt {
+			dt = self.max_frame_dt;
+			self.clamped_frames = self.clamped_frames + 1u64;
+		}
+		self.accumulator = self.accumulator + dt;
+		dt
+	}
+
+	pub fn step(self: &mut FixedTimestepLoop) -> bool {
+		if self.accumulator >= self.fixed_dt {
+			if self.frame_steps < self.max_steps_per_frame {
+				self.accumulator = self.accumulator - self.fixed_dt;
+				self.frame_steps = self.frame_steps + 1u32;
+				self.total_steps = self.total_steps + 1u64;
+				true
+			} else {
+				self.accumulator = 0.0;
+				self.clamped_frames = self.clamped_frames + 1u64;
+				false
+			}
+		} else {
+			false
+		}
+	}
+
+	pub fn alpha(self: &FixedTimestepLoop) -> f64 {
+		let ratio: f64 = self.accumulator / self.fixed_dt;
+		if !(ratio >= 0.0) {
+			0.0
+		} else if ratio > 1.0 {
+			1.0
+		} else {
+			ratio
+		}
+	}
+
+	pub fn alpha_f32(self: &FixedTimestepLoop) -> f32 {
+		self.alpha() as f32
+	}
+
+	pub fn fixed_dt(self: &FixedTimestepLoop) -> f64 {
+		self.fixed_dt
+	}
+
+	pub fn fixed_dt_f32(self: &FixedTimestepLoop) -> f32 {
+		self.fixed_dt as f32
+	}
+
+	pub fn max_frame_dt(self: &FixedTimestepLoop) -> f64 {
+		self.max_frame_dt
+	}
+
+	pub fn max_steps_per_frame(self: &FixedTimestepLoop) -> u32 {
+		self.max_steps_per_frame
+	}
+
+	pub fn accumulator(self: &FixedTimestepLoop) -> f64 {
+		self.accumulator
+	}
+
+	pub fn frame_steps(self: &FixedTimestepLoop) -> u32 {
+		self.frame_steps
+	}
+
+	pub fn total_steps(self: &FixedTimestepLoop) -> u64 {
+		self.total_steps
+	}
+
+	pub fn clamped_frames(self: &FixedTimestepLoop) -> u64 {
+		self.clamped_frames
+	}
+
+	pub fn simulated_time(self: &FixedTimestepLoop) -> f64 {
+		(self.total_steps as f64) * self.fixed_dt
+	}
+}
+
+pub fn advance_from_clock(stepper: &mut FixedTimestepLoop) -> f64 / {effects.Clock} {
+	let dt: f64 = effects.clock_delta_seconds();
+	stepper.begin_frame(dt)
+}

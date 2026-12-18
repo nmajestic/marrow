@@ -1,0 +1,300 @@
+mod marrow;
+use marrow.math.{Vec2, Vec3, Vec4, Mat3, Mat4, Rect, Color, Transform2D};
+
+fn fail_f32(label: &str, got: f32, want: f32) -> i32 {
+	eprint_str("FAIL: ");
+	eprint_str(label);
+	eprint_str(" got=");
+	eprint_str(f32_to_string(got));
+	eprint_str(" want=");
+	eprint_str(f32_to_string(want));
+	eprint_str("\n");
+	1
+}
+
+fn check_f32(label: &str, got: f32, want: f32, tol: f32) -> bool {
+	if !marrow.math.approx_eq(got, want, tol) {
+		let _r: i32 = fail_f32(label, got, want);
+		return false;
+	}
+	true
+}
+
+fn test_vectors() -> i32 {
+	let tol: f32 = 0.0001f64 as f32;
+	let a = Vec2.new(3.0f32, 4.0f32);
+	let b = Vec2.new(-1.0f32, 2.0f32);
+
+	if !check_f32("vec2.len", a.length(), 5.0f32, tol) { return 10; }
+	if !check_f32("vec2.dot", a.dot(&b), 5.0f32, tol) { return 11; }
+	if !check_f32("vec2.cross", a.cross(&b), 10.0f32, tol) { return 12; }
+	if !check_f32("vec2.dist", a.distance(&b), sqrt_f32(20.0f32), tol) { return 13; }
+
+	let n = a.normalize();
+	if !check_f32("vec2.norm.x", n.x, 0.6f64 as f32, tol) { return 14; }
+	if !check_f32("vec2.norm.y", n.y, 0.8f64 as f32, tol) { return 15; }
+	if !Vec2.zero().normalize().approx_eq(&Vec2.zero(), tol) {
+		eprint_str("FAIL: zero vec2 normalize must return zero\n");
+		return 16;
+	}
+
+	let r = Vec2.unit_x().rotate(marrow.math.pi() * 0.5f32);
+	if !r.approx_eq(&Vec2.unit_y(), tol) { return 17; }
+	if !a.perp().approx_eq(&Vec2.new(-4.0f32, 3.0f32), tol) { return 18; }
+	if !a.lerp(&b, 0.5f32).approx_eq(&Vec2.new(1.0f32, 3.0f32), tol) { return 19; }
+
+	let v3a = Vec3.new(1.0f32, 0.0f32, 0.0f32);
+	let v3b = Vec3.new(0.0f32, 1.0f32, 0.0f32);
+	let v3c = v3a.cross(&v3b);
+	if !v3c.approx_eq(&Vec3.new(0.0f32, 0.0f32, 1.0f32), tol) { return 20; }
+	if !Vec3.zero().normalize().approx_eq(&Vec3.zero(), tol) { return 21; }
+	if !check_f32("vec3.dot", v3a.dot(&v3b), 0.0f32, tol) { return 22; }
+	if !v3a.add(&v3b).xy().approx_eq(&Vec2.one(), tol) { return 23; }
+	let v3n = Vec3.new(0.0f32, 3.0f32, 4.0f32).normalize();
+	if !check_f32("vec3.norm.len", v3n.length(), 1.0f32, tol) { return 24; }
+
+	let v4a = Vec4.new(1.0f32, 2.0f32, 3.0f32, 4.0f32);
+	let v4b = Vec4.new(2.0f32, -1.0f32, 0.5f32, 1.0f32);
+	if !check_f32("vec4.dot", v4a.dot(&v4b), 5.5f32, tol) { return 25; }
+	if !check_f32("vec4.norm.len", v4a.normalize().length(), 1.0f32, tol) { return 26; }
+	if !Vec4.zero().normalize().approx_eq(&Vec4.zero(), tol) { return 27; }
+	if !v4a.xyz().approx_eq(&Vec3.new(1.0f32, 2.0f32, 3.0f32), tol) { return 28; }
+	if !v4a.lerp(&v4b, 0.5f32).approx_eq(&Vec4.new(1.5f32, 0.5f32, 1.75f32, 2.5f32), tol) { return 29; }
+
+	println_str("ok: vec2/vec3/vec4 operations");
+	0
+}
+
+fn test_mat3() -> i32 {
+	let tol: f32 = 0.0001f64 as f32;
+	let id = Mat3.identity();
+	let t = Mat3.from_translation(&Vec2.new(10.0f32, -5.0f32));
+	let r = Mat3.from_rotation(marrow.math.deg_to_rad(37.0f32));
+	let s = Mat3.from_scale(&Vec2.new(2.0f32, 3.0f32));
+	let trs = t.mul(&r).mul(&s);
+
+	if !trs.mul(&id).approx_eq(&trs, tol) { return 30; }
+	if !id.mul(&trs).approx_eq(&trs, tol) { return 31; }
+
+	let p = Vec2.new(4.0f32, -2.0f32);
+	let tp = trs.transform_point2(&p);
+	let tv = trs.transform_vector2(&p);
+	if !check_f32("mat3.vec_diff.x", tp.x - tv.x, 10.0f32, tol) { return 32; }
+	if !check_f32("mat3.vec_diff.y", tp.y - tv.y, -5.0f32, tol) { return 33; }
+
+	if !check_f32("mat3.det", trs.determinant(), 6.0f32, tol) { return 34; }
+	if !trs.transpose().transpose().approx_eq(&trs, tol) { return 35; }
+
+	match trs.inverse() {
+		Option.Some(inv) => {
+			if !trs.mul(&inv).approx_eq(&id, tol) { return 36; }
+			if !inv.mul(&trs).approx_eq(&id, tol) { return 37; }
+			let back = inv.transform_point2(&tp);
+			if !back.approx_eq(&p, tol) { return 38; }
+		}
+		Option.None => {
+			eprint_str("FAIL: invertible Mat3 returned None\n");
+			return 39;
+		}
+	}
+
+	let singular = Mat3.from_scale(&Vec2.new(0.0f32, 1.0f32));
+	match singular.inverse() {
+		Option.Some(_) => {
+			eprint_str("FAIL: singular Mat3 returned Some\n");
+			return 40;
+		}
+		Option.None => {}
+	}
+
+	println_str("ok: mat3 identity, TRS, transpose, determinant, inverse");
+	0
+}
+
+fn test_mat4_and_vulkan_ortho() -> i32 {
+	let tol: f32 = 0.0001f64 as f32;
+	let id = Mat4.identity();
+
+	let proj = Mat4.ortho_vulkan(-100.0f32, 300.0f32, -50.0f32, 150.0f32, 1.0f32, 11.0f32);
+	let tl = proj.transform_point3(&Vec3.new(-100.0f32, 150.0f32, -1.0f32));
+	let br = proj.transform_point3(&Vec3.new(300.0f32, -50.0f32, -11.0f32));
+	let mid = proj.transform_point3(&Vec3.new(100.0f32, 50.0f32, -6.0f32));
+
+	if !tl.approx_eq(&Vec3.new(-1.0f32, -1.0f32, 0.0f32), tol) {
+		let _r: i32 = fail_f32("ortho.tl.y", tl.y, -1.0f32);
+		return 50;
+	}
+	if !br.approx_eq(&Vec3.new(1.0f32, 1.0f32, 1.0f32), tol) {
+		let _r: i32 = fail_f32("ortho.br.z", br.z, 1.0f32);
+		return 51;
+	}
+	if !mid.approx_eq(&Vec3.new(0.0f32, 0.0f32, 0.5f32), tol) {
+		let _r: i32 = fail_f32("ortho.mid.z", mid.z, 0.5f32);
+		return 52;
+	}
+
+	let m = Mat4.from_translation(&Vec3.new(12.0f32, -8.0f32, 3.0f32))
+		.mul(&Mat4.from_rotation_z(marrow.math.deg_to_rad(29.0f32)))
+		.mul(&Mat4.from_scale(&Vec3.new(2.0f32, 0.5f32, 4.0f32)));
+	let vp = proj.mul(&m);
+
+	if !vp.mul(&id).approx_eq(&vp, tol) { return 53; }
+	if !vp.transpose().transpose().approx_eq(&vp, tol) { return 54; }
+	if !check_f32("mat4.det_m", m.determinant(), 4.0f32, tol) { return 55; }
+
+	match vp.inverse() {
+		Option.Some(inv) => {
+			if !vp.mul(&inv).approx_eq(&id, 0.001f64 as f32) { return 56; }
+			if !inv.mul(&vp).approx_eq(&id, 0.001f64 as f32) { return 57; }
+			let p = Vec3.new(7.5f32, -13.0f32, -0.5f32);
+			let q = vp.transform_point3(&p);
+			let back = inv.transform_point3(&q);
+			if !back.approx_eq(&p, 0.001f64 as f32) { return 58; }
+		}
+		Option.None => {
+			eprint_str("FAIL: invertible Mat4 returned None\n");
+			return 59;
+		}
+	}
+
+	let singular = Mat4.from_scale(&Vec3.new(1.0f32, 0.0f32, 1.0f32));
+	match singular.inverse() {
+		Option.Some(_) => {
+			eprint_str("FAIL: singular Mat4 returned Some\n");
+			return 60;
+		}
+		Option.None => {}
+	}
+
+	if !Mat4.ortho_vulkan(1.0f32, 1.0f32, 0.0f32, 10.0f32, 0.0f32, 1.0f32).approx_eq(&id, tol) {
+		return 61;
+	}
+
+	println_str("ok: mat4 identity, Vulkan ortho clip space, determinant, inverse");
+	0
+}
+
+fn test_rect() -> i32 {
+	let tol: f32 = 0.0001f64 as f32;
+	let a = Rect.new(0.0f32, 0.0f32, 10.0f32, 10.0f32);
+	let b = Rect.new(5.0f32, 5.0f32, 10.0f32, 10.0f32);
+	let touch = Rect.new(10.0f32, 0.0f32, 5.0f32, 5.0f32);
+	let empty = Rect.new(2.0f32, 2.0f32, 0.0f32, 5.0f32);
+	let inner = Rect.new(2.0f32, 3.0f32, 4.0f32, 4.0f32);
+
+	if !a.contains_point(&Vec2.new(5.0f32, 5.0f32)) { return 70; }
+	if !a.contains_point(&Vec2.new(0.0f32, 10.0f32)) { return 71; }
+	if a.contains_point(&Vec2.new(10.1f64 as f32, 5.0f32)) { return 72; }
+	if empty.contains_point(&Vec2.new(2.0f32, 3.0f32)) { return 73; }
+	if !a.contains_rect(&inner) { return 74; }
+	if a.contains_rect(&b) { return 75; }
+	if a.contains_rect(&empty) { return 76; }
+
+	if !a.intersects(&b) { return 77; }
+	if a.intersects(&touch) { return 78; }
+	if a.intersects(&empty) { return 79; }
+
+	match a.intersection(&b) {
+		Option.Some(inter) => {
+			if !inter.approx_eq(&Rect.new(5.0f32, 5.0f32, 5.0f32, 5.0f32), tol) { return 80; }
+		}
+		Option.None => { return 81; }
+	}
+	match a.intersection(&touch) {
+		Option.Some(_) => { return 82; }
+		Option.None => {}
+	}
+
+	let u = a.union_rect(&b);
+	if !u.approx_eq(&Rect.new(0.0f32, 0.0f32, 15.0f32, 15.0f32), tol) { return 83; }
+	if !a.union_rect(&empty).approx_eq(&a, tol) { return 84; }
+	if !empty.union_rect(&b).approx_eq(&b, tol) { return 85; }
+	if !check_f32("rect.area", empty.area(), 0.0f32, tol) { return 86; }
+	if !Rect.from_center_size(&Vec2.new(5.0f32, 5.0f32), &Vec2.new(10.0f32, 10.0f32)).approx_eq(&a, tol) {
+		return 87;
+	}
+
+	println_str("ok: rect containment, intersection, union, empty edge cases");
+	0
+}
+
+fn test_color() -> i32 {
+	let tol: f32 = 0.0005f64 as f32;
+	let c = Color.from_hex_rgba(4278222847u32); // 0xFF007FFF
+	let packed_rgba: u32 = c.to_rgba8_packed();
+	let packed_abgr: u32 = c.to_abgr8_packed();
+	if packed_rgba != 4278222847u32 {
+		eprint_str("FAIL: rgba8 pack mismatch\n");
+		return 90;
+	}
+	// 0xFF7F00FF
+	if packed_abgr != 4286513407u32 {
+		eprint_str("FAIL: abgr8 pack mismatch\n");
+		return 91;
+	}
+
+	let over = Color.rgba(1.5f32, -0.25f32, 0.5f32, 2.0f32);
+	if over.to_rgba8_packed() != 4278223103u32 { // 0xFF0080FF
+		eprint_str("FAIL: rgba8 clamping mismatch\n");
+		return 92;
+	}
+
+	let srgb = Color.rgba(0.5f32, 0.02f64 as f32, 0.85f64 as f32, 0.42f64 as f32);
+	let lin = srgb.srgb_to_linear();
+	let back = lin.linear_to_srgb();
+	if !back.approx_eq(&srgb, tol) { return 93; }
+	if !check_f32("color.alpha_keep", lin.a, 0.42f64 as f32, tol) { return 94; }
+
+	let cc = Color.rgb(0.25f32, 0.5f32, 0.75f32).to_clear_color();
+	if !check_f32("color.cc.r", cc.r, 0.25f32, tol) { return 95; }
+	if !check_f32("color.cc.a", cc.a, 1.0f32, tol) { return 96; }
+
+	println_str("ok: color packing, clamping, sRGB/linear round-trip, ClearColor");
+	0
+}
+
+fn test_transform2d() -> i32 {
+	let tol: f32 = 0.0001f64 as f32;
+	let parent = Transform2D.new(
+		Vec2.new(10.0f32, 20.0f32),
+		marrow.math.deg_to_rad(30.0f32),
+		Vec2.new(2.0f32, 2.0f32),
+	);
+	let child = Transform2D.new(
+		Vec2.new(-3.0f32, 5.0f32),
+		marrow.math.deg_to_rad(45.0f32),
+		Vec2.new(0.5f32, 1.5f32),
+	);
+	let p = Vec2.new(2.0f32, -1.0f32);
+
+	let pm3 = parent.to_mat3();
+	let pm4 = parent.to_mat4();
+	let tp = parent.transform_point(&p);
+	if !pm3.transform_point2(&p).approx_eq(&tp, tol) { return 100; }
+	if !pm4.transform_point2(&p).approx_eq(&tp, tol) { return 101; }
+
+	let composed = parent.compose(&child);
+	let mat_composed = pm4.mul(&child.to_mat4());
+	if !composed.to_mat4().approx_eq(&mat_composed, tol) { return 102; }
+	if !composed.transform_point(&p).approx_eq(&mat_composed.transform_point2(&p), tol) { return 103; }
+
+	println_str("ok: Transform2D to_mat3, to_mat4, and uniform-scale composition");
+	0
+}
+
+fn main() -> i32 {
+	let mut rc: i32 = test_vectors();
+	if rc != 0 { return rc; }
+	rc = test_mat3();
+	if rc != 0 { return rc; }
+	rc = test_mat4_and_vulkan_ortho();
+	if rc != 0 { return rc; }
+	rc = test_rect();
+	if rc != 0 { return rc; }
+	rc = test_color();
+	if rc != 0 { return rc; }
+	rc = test_transform2d();
+	if rc != 0 { return rc; }
+	println_str("ok: all math_test checks passed");
+	0
+}
