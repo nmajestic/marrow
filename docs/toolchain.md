@@ -16,7 +16,7 @@ The local wrapper script `~/.local/bin/blood` exports `BLOOD_RUST_RUNTIME` and `
 | Binary size | `16421008` bytes |
 | Binary MD5 | `02cce0ab9f28a19d3e4aaa8123db4fb7` |
 | Runtime archive | `~/.blood/lib/libblood_runtime.a` (MD5 `7545e621c4a95abd4b4897dfa9049bf7`) |
-| Stdlib path | `~/.blood/stdlib` -> `/home/nmajestic/.local/share/blood/stdlib` |
+| Stdlib path | `~/.blood/stdlib` -> `~/.local/share/blood/stdlib` |
 | Checkout HEAD | `3ceccbd2d0a57d43bf6d45a197fdc90d553eddf2` (`2026-12-12T21:29:16Z`) |
 
 `blood version` reports `LLVM: 18` as a hardcoded string. The wrapper actually sets `LLC=/usr/lib/llvm20/bin/llc` and `CLANG=/usr/lib/llvm20/bin/clang`.
@@ -83,6 +83,8 @@ Two rules were confirmed by Probe A failures before it passed:
 
 - Inside `bridge "C" Name { ... }`, foreign function signatures must qualify bridge struct names (`*const Name.StructName`, `*mut Name.StructName`). Bare names fail HIR lowering with `E0203`.
 - Untyped float literals in `f32` positions can emit an `f64` hex constant into a `store float` LLVM instruction that `llc` rejects (`floating point constant invalid for type`). Always suffix `f32` literals with `f32`.
+- `pub const` declarations lower to zero-argument getter functions without `!dbg` metadata, triggering `llc` debug-info warnings when called from functions with debug info. `src/marrow/backend/native.blood` exposes internal integer constants as `pub fn` helpers so compiler and `llc` output stays warning-free.
+- Three-segment handler paths (`with marrow.error.CatchPlatformError {} handle { ... }`) fail parsing with `E0100` (`expected 'handle', found '{'`). Import handlers via `use marrow.error.{PlatformError, CatchPlatformError};` and write `with CatchPlatformError {} handle { ... }`.
 - Raw integer-to-pointer casts (such as `0usize as *mut u8`) require an `@unsafe` block (`E0238`).
 - `String` and `Vec` have no `.as_ptr()` method in this compiler seed. `src/marrow/backend/native.blood` allocates temporary buffers via `malloc`, copies bytes with `ptr_write_u8` or `ptr_read_u8`, invokes C, and calls `free`.
 

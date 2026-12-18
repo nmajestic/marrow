@@ -1,0 +1,101 @@
+# Marrow architecture
+
+This document explains how Marrow separates safe Blood code from SDL3 and Vulkan 1.3, how errors cross the FFI boundary, and how `tools/marrow.sh` builds and checks the repository.
+
+## Layering
+
+Marrow routes every platform and GPU call through one narrow C11 boundary.
+
+```text
+Consumer Blood code (examples/, tests/, user apps)
+        |
+        v
+Public Blood API (src/marrow/mod.blood, error.blood, window.blood)
+        |
+        v
+Private FFI boundary (src/marrow/backend/native.blood)
+        |   bridge "C" MarrowNative
+        v
+C11 static library (build/libmarrow_platform.a)
+  native/marrow_platform/{marrow_platform.h, platform_internal.h, sdl_window.c, vk_context.c, vk_swapchain.c}
+        |
+        v
+SDL3 3.4 + Vulkan 1.3 dynamic rendering
+```
+
+Each layer has one job:
+
+- `src/marrow/window.blood` and `src/marrow/error.blood` expose safe value types (`Extent2D`, `ClearColor`, `RgbaPixel`, `WindowConfig`, `Window`, `PlatformErrorCode`) and the `PlatformError` effect.
+- `src/marrow/backend/native.blood` wraps `MarrowNative` foreign functions and stores the opaque C context pointer as a private `u64` inside `NativeWindowHandle`.
+- `native/marrow_platform/` isolates SDL3 headers, Vulkan `pNext` chains, memory allocation, synchronization, and debug messengers behind flat C11 POD structs and integer error codes.
+
+## Safety boundary
+
+Raw pointers, `@unsafe` blocks, and `bridge "C"` declarations live only in `src/marrow/backend/native.blood`. Because `String` and `Vec` lack `.as_ptr()` in the current Blood seed, `native.blood` copies strings and RGBA readback buffers through temporary `malloc` allocations and frees them before returning.
+
+`src/marrow/mod.blood` declares `mod backend;` privately and never re-exports `backend`, `native`, or `MarrowNative`.
+
+`tools/marrow.sh check` enforces three rules automatically:
+
+1. No `.blood` file outside `src/marrow/backend/native.blood` contains `@unsafe`, `*const `, or `*mut ` (after stripping `//` comments).
+2. `src/marrow/mod.blood` does not contain `pub mod backend` or re-export `backend`, `native`, or `MarrowNative`.
+3. No file under `examples/` or `tests/` references `MarrowNative`, `marrow.backend`, or `backend.native`.
+
+## Error model
+
+C functions return `int32_t` error codes defined in `enum MarrowPlatformError` (`0` for `MARROW_OK`, `1` through `16` for specific failures). Inside `src/marrow/window.blood`, `fail_if_err` performs `error.PlatformError.fail(rc)` whenever a native call returns non-zero.
+
+```blood
+pub effect PlatformError {
+	op fail(code: i32) -> i32;
+}
+
+pub deep handler CatchPlatformError for PlatformError {
+	return(x) { x }
+	op fail(code) { code }
+}
+```
+
+Three Blood compiler constraints shape this API:
+
+- `GAP-13`: Always construct handlers with braces (`with CatchPlatformError {} handle { ... }`). Bare handler names emit invalid LLVM IR.
+- `GAP-15`: Effect operation results and `with ... handle` results must be 8 bytes or less. Returning `i32` keeps both within the limit, and larger values use `&mut` out-parameters.
+- Parser rule: Three-segment handler paths fail parsing (`E0100`). Consumers import the handler with `use marrow.error.{PlatformError, CatchPlatformError};` and write `with CatchPlatformError {} handle { ... }`.
+
+`CatchPlatformError` is non-resumptive. When `PlatformError.fail` fires, statements after the failing call do not run and the `with ... handle` expression evaluates to the integer error code. Callers convert the code to a readable string with `marrow.error.error_code_name(rc)`.
+
+## C11 platform shim
+
+`native/marrow_platform/marrow_platform.h` exposes no SDL3 or Vulkan headers. Consumers see an opaque `MarrowPlatformContext` handle, flat POD structs (`MarrowWindowDesc`, `MarrowExtent2D`, `MarrowClearColor`), and integer return codes.
+
+### Windowing (`sdl_window.c`)
+
+- Initializes SDL video (`SDL_Init(SDL_INIT_VIDEO)`) with a static reference count so multiple windows share one subsystem init and `SDL_Quit()` runs only after the last windowed context closes.
+- Skips SDL initialization completely when `MARROW_WINDOW_FLAG_HEADLESS` is set.
+- Creates resizable, high-pixel-density Vulkan windows (`SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY`).
+- Maps `SDL_EVENT_QUIT` and `SDL_EVENT_WINDOW_CLOSE_REQUESTED` to `should_close`, and maps `SDL_EVENT_WINDOW_RESIZED` and `SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED` to `need_swapchain_recreate`.
+
+### Vulkan context and validation (`vk_context.c`)
+
+- Enables `VK_LAYER_KHRONOS_validation` and `VK_EXT_debug_utils` when `MARROW_WINDOW_FLAG_VALIDATION` is set or `MARROW_VK_VALIDATION=1` is present in the environment. Returns `MARROW_ERR_VK_VALIDATION_UNAVAILABLE` if validation was requested without the layer installed.
+- Selects the first physical device supporting Vulkan 1.3, `dynamicRendering`, `synchronization2`, a graphics queue, and (in windowed mode) a present queue plus `VK_KHR_swapchain`. Prefers hardware GPUs over software devices.
+- Attaches a `VkDebugUtilsMessengerCreateInfoEXT` to `VkInstanceCreateInfo.pNext` with `pUserData = ctx` and keeps `ctx` allocated until after `vkDestroyInstance` returns. Leak warnings emitted during instance destruction update `ctx->validation_*_count`, get copied into `g_last_destroy_validation_issues`, and cause `marrow_platform_destroy` to return `MARROW_ERR_VK_VALIDATION_FAILED`.
+
+### Swapchain, dynamic rendering, and headless readback (`vk_swapchain.c`)
+
+- Uses `MARROW_MAX_FRAMES_IN_FLIGHT = 2` with per-frame command buffers, `image_available` semaphores, and signaled-by-default `in_flight` fences.
+- Allocates `render_finished` semaphores per swapchain image rather than per frame in flight so presentation never reuses a semaphore still in use by the swapchain.
+- Prefers `VK_FORMAT_B8G8R8A8_UNORM` or `VK_FORMAT_R8G8B8A8_UNORM` with `VK_PRESENT_MODE_FIFO_KHR` in windowed mode, skipping rendering cleanly when the pixel extent is `0x0` (minimized) and flagging recreation on `VK_ERROR_OUT_OF_DATE_KHR` or `VK_SUBOPTIMAL_KHR`.
+- Uses `VK_FORMAT_R8G8B8A8_UNORM` in headless mode so clear colors map linearly to exact `[R, G, B, A]` bytes. `marrow_platform_end_frame` transitions the offscreen image to `TRANSFER_SRC_OPTIMAL`, copies it into a host-visible coherent staging buffer, adds a host-read barrier, submits, and waits on the frame fence before `marrow_platform_readback_rgba` copies the bytes out.
+
+## Build driver
+
+`tools/marrow.sh` owns the entire build and verification flow so Blood's compiler limitations stay contained in one script.
+
+1. `cmd_shaders` compiles `shaders/*.vert` and `shaders/*.frag` with `glslc --target-env=vulkan1.3` to temporary files, validates every output with `spirv-val --target-env vulkan1.3`, and moves each `.spv` into `build/shaders/`.
+2. `build_native` compiles `native/marrow_platform/*.c` with `cc -std=c11 -fPIC -Wall -Wextra -Werror` and archives `build/libmarrow_platform.a` atomically.
+3. `stage_blood_entry` links `build/stage/src/marrow` to `src/marrow` and symlinks the entry `.blood` file next to it. This works around Blood's `base_dir`-only module resolution without touching `src/`, `examples/`, or `tests/`.
+4. `compile_blood_obj` runs `blood build --no-cache --no-color --emit obj` with `BLOOD_CACHE` directed into `build/blood-cache/`. It fails non-zero if `blood` exits non-zero or if the captured log contains any `GAP-16` imported-module warning, line-leading `warning:` diagnostic, or warning alongside `src/marrow/`.
+5. `link_blood_bin` links the Blood object file, `build/libmarrow_platform.a`, and `~/.blood/lib/libblood_runtime.a` via `cc` with `-Wl,-z,muldefs -lSDL3 -lvulkan -lm -ldl -lpthread -pie`.
+
+Because Blood's `find_loaded_module` checks `<dir>/<name>.blood` before `<dir>/<name>/mod.blood`, declaring a directory module twice triggers `E0101`. `src/marrow/mod.blood` declares `mod backend;` once, and sibling modules reference `backend.native.*` directly.
