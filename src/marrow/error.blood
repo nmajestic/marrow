@@ -1,0 +1,110 @@
+pub enum PlatformErrorCode {
+	InvalidArg,
+	AllocFailed,
+	SdlInit,
+	SdlWindow,
+	VkInstance,
+	VkValidationUnavailable,
+	VkSurface,
+	VkDevice,
+	VkSwapchain,
+	VkOffscreen,
+	VkSync,
+	VkSubmit,
+	VkReadback,
+	VkValidationFailed,
+	InvalidState,
+	SimulatedFailure,
+	Unknown,
+}
+
+pub fn error_code_from_i32(code: i32) -> PlatformErrorCode {
+	if code == 1 {
+		PlatformErrorCode.InvalidArg
+	} else if code == 2 {
+		PlatformErrorCode.AllocFailed
+	} else if code == 3 {
+		PlatformErrorCode.SdlInit
+	} else if code == 4 {
+		PlatformErrorCode.SdlWindow
+	} else if code == 5 {
+		PlatformErrorCode.VkInstance
+	} else if code == 6 {
+		PlatformErrorCode.VkValidationUnavailable
+	} else if code == 7 {
+		PlatformErrorCode.VkSurface
+	} else if code == 8 {
+		PlatformErrorCode.VkDevice
+	} else if code == 9 {
+		PlatformErrorCode.VkSwapchain
+	} else if code == 10 {
+		PlatformErrorCode.VkOffscreen
+	} else if code == 11 {
+		PlatformErrorCode.VkSync
+	} else if code == 12 {
+		PlatformErrorCode.VkSubmit
+	} else if code == 13 {
+		PlatformErrorCode.VkReadback
+	} else if code == 14 {
+		PlatformErrorCode.VkValidationFailed
+	} else if code == 15 {
+		PlatformErrorCode.InvalidState
+	} else if code == 16 {
+		PlatformErrorCode.SimulatedFailure
+	} else {
+		PlatformErrorCode.Unknown
+	}
+}
+
+pub fn error_code_to_i32(code: PlatformErrorCode) -> i32 {
+	match code {
+		PlatformErrorCode.InvalidArg => 1,
+		PlatformErrorCode.AllocFailed => 2,
+		PlatformErrorCode.SdlInit => 3,
+		PlatformErrorCode.SdlWindow => 4,
+		PlatformErrorCode.VkInstance => 5,
+		PlatformErrorCode.VkValidationUnavailable => 6,
+		PlatformErrorCode.VkSurface => 7,
+		PlatformErrorCode.VkDevice => 8,
+		PlatformErrorCode.VkSwapchain => 9,
+		PlatformErrorCode.VkOffscreen => 10,
+		PlatformErrorCode.VkSync => 11,
+		PlatformErrorCode.VkSubmit => 12,
+		PlatformErrorCode.VkReadback => 13,
+		PlatformErrorCode.VkValidationFailed => 14,
+		PlatformErrorCode.InvalidState => 15,
+		PlatformErrorCode.SimulatedFailure => 16,
+		PlatformErrorCode.Unknown => 255,
+	}
+}
+
+pub fn error_code_name(code: i32) -> &str {
+	match error_code_from_i32(code) {
+		PlatformErrorCode.InvalidArg => "MARROW_ERR_INVALID_ARG",
+		PlatformErrorCode.AllocFailed => "MARROW_ERR_ALLOC_FAILED",
+		PlatformErrorCode.SdlInit => "MARROW_ERR_SDL_INIT",
+		PlatformErrorCode.SdlWindow => "MARROW_ERR_SDL_WINDOW",
+		PlatformErrorCode.VkInstance => "MARROW_ERR_VK_INSTANCE",
+		PlatformErrorCode.VkValidationUnavailable => "MARROW_ERR_VK_VALIDATION_UNAVAILABLE",
+		PlatformErrorCode.VkSurface => "MARROW_ERR_VK_SURFACE",
+		PlatformErrorCode.VkDevice => "MARROW_ERR_VK_DEVICE",
+		PlatformErrorCode.VkSwapchain => "MARROW_ERR_VK_SWAPCHAIN",
+		PlatformErrorCode.VkOffscreen => "MARROW_ERR_VK_OFFSCREEN",
+		PlatformErrorCode.VkSync => "MARROW_ERR_VK_SYNC",
+		PlatformErrorCode.VkSubmit => "MARROW_ERR_VK_SUBMIT",
+		PlatformErrorCode.VkReadback => "MARROW_ERR_VK_READBACK",
+		PlatformErrorCode.VkValidationFailed => "MARROW_ERR_VK_VALIDATION_FAILED",
+		PlatformErrorCode.InvalidState => "MARROW_ERR_INVALID_STATE",
+		PlatformErrorCode.SimulatedFailure => "MARROW_ERR_SIMULATED_FAILURE",
+		PlatformErrorCode.Unknown => "MARROW_ERR_UNKNOWN",
+	}
+}
+
+pub effect PlatformError {
+	op fail(code: i32) -> i32;
+}
+
+pub deep handler CatchPlatformError for PlatformError {
+	return(x) { x }
+	op fail(code) { code }
+}

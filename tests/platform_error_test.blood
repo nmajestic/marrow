@@ -1,0 +1,79 @@
+mod marrow;
+use marrow.error.{PlatformError, CatchPlatformError};
+
+fn test_simulated_failure() -> i32 / {PlatformError} {
+	let win = marrow.window.Window.create_simulated_failure();
+	win.destroy();
+	println_str("ERROR: simulated failure did not abort");
+	99
+}
+
+fn test_invalid_zero_size() -> i32 / {PlatformError} {
+	let cfg = marrow.window.WindowConfig.headless(0u32, 64u32, false);
+	let win = marrow.window.Window.create(&cfg);
+	win.destroy();
+	println_str("ERROR: invalid config did not abort");
+	98
+}
+
+fn test_headless_lifecycle() -> i32 / {PlatformError} {
+	let cfg = marrow.window.WindowConfig.headless(32u32, 16u32, true);
+	let win = marrow.window.Window.create(&cfg);
+	let sz = win.size();
+	let px = win.pixel_size();
+	let errs: u32 = win.validation_error_count();
+	let warns: u32 = win.validation_warning_count();
+	win.destroy();
+
+	if sz.width != 32u32 || sz.height != 16u32 {
+		return 101;
+	}
+	if px.width != 32u32 || px.height != 16u32 {
+		return 102;
+	}
+	if errs != 0u32 || warns != 0u32 {
+		return 103;
+	}
+	0
+}
+
+fn main() -> i32 {
+	let sim_rc: i32 = with CatchPlatformError {} handle {
+		test_simulated_failure()
+	};
+	if sim_rc != 16 {
+		print_str("FAIL: expected MARROW_ERR_SIMULATED_FAILURE (16), got ");
+		println_int(sim_rc);
+		return 1;
+	}
+	print_str("ok: caught ");
+	println_str(marrow.error.error_code_name(sim_rc));
+
+	let invalid_rc: i32 = with CatchPlatformError {} handle {
+		test_invalid_zero_size()
+	};
+	if invalid_rc != 1 {
+		print_str("FAIL: expected MARROW_ERR_INVALID_ARG (1), got ");
+		println_int(invalid_rc);
+		return 2;
+	}
+	print_str("ok: caught ");
+	println_str(marrow.error.error_code_name(invalid_rc));
+
+	let life_rc: i32 = with CatchPlatformError {} handle {
+		test_headless_lifecycle()
+	};
+	if life_rc != 0 {
+		print_str("FAIL: headless lifecycle returned ");
+		println_int(life_rc);
+		return 3;
+	}
+	let destroy_issues: u32 = marrow.window.last_destroy_validation_issues();
+	if destroy_issues != 0u32 {
+		print_str("FAIL: destroy validation issues: ");
+		println_int(destroy_issues as i32);
+		return 4;
+	}
+	println_str("ok: headless lifecycle with 0 validation issues");
+	0
+}
