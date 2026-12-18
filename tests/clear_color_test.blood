@@ -1,0 +1,105 @@
+mod marrow;
+use marrow.error.{PlatformError, CatchPlatformError};
+
+fn assert_all_pixels(
+	pixels: &Vec<u8>,
+	width: u32,
+	height: u32,
+	want_r: u8,
+	want_g: u8,
+	want_b: u8,
+	want_a: u8,
+) -> i32 {
+	let expected_len: usize = (width * height * 4u32) as usize;
+	if pixels.len() != expected_len {
+		eprint_str("FAIL: unexpected RGBA buffer length\n");
+		return 20;
+	}
+	for y in 0u32..height {
+		for x in 0u32..width {
+			let p = marrow.window.rgba_at(pixels, width, x, y);
+			if p.r != want_r || p.g != want_g || p.b != want_b || p.a != want_a {
+				eprint_str("FAIL: pixel mismatch at ");
+				print_int(x as i32);
+				print_str(",");
+				print_int(y as i32);
+				print_str(" got (");
+				print_int(p.r as i32);
+				print_str(",");
+				print_int(p.g as i32);
+				print_str(",");
+				print_int(p.b as i32);
+				print_str(",");
+				print_int(p.a as i32);
+				println_str(")");
+				return 21;
+			}
+		}
+	}
+	0
+}
+
+fn run_clear_color_test() -> i32 / {PlatformError} {
+	let width: u32 = 64u32;
+	let height: u32 = 64u32;
+	let cfg = marrow.window.WindowConfig.headless(width, height, true);
+	let win = marrow.window.Window.create(&cfg);
+
+	let sz = win.size();
+	let px = win.pixel_size();
+	if sz.width != width || sz.height != height || px.width != width || px.height != height {
+		win.destroy();
+		return 10;
+	}
+
+	let mut pixels: Vec<u8> = Vec.new();
+
+	let color1 = marrow.window.ClearColor.from_rgb_u8(64u8, 128u8, 192u8);
+	win.begin_clear(&color1);
+	win.end_frame();
+	win.readback_rgba(&mut pixels);
+	let r1: i32 = assert_all_pixels(&pixels, width, height, 64u8, 128u8, 192u8, 255u8);
+	if r1 != 0 {
+		win.destroy();
+		return r1;
+	}
+	println_str("ok: frame 1 exact RGBA (64, 128, 192, 255) across 4096 pixels");
+
+	let color2 = marrow.window.ClearColor.from_rgb_u8(250u8, 30u8, 110u8);
+	win.begin_clear(&color2);
+	win.end_frame();
+	win.readback_rgba(&mut pixels);
+	let r2: i32 = assert_all_pixels(&pixels, width, height, 250u8, 30u8, 110u8, 255u8);
+	if r2 != 0 {
+		win.destroy();
+		return r2;
+	}
+	println_str("ok: frame 2 exact RGBA (250, 30, 110, 255) across 4096 pixels");
+
+	let errs: u32 = win.validation_error_count();
+	let warns: u32 = win.validation_warning_count();
+	win.destroy();
+	if errs != 0u32 || warns != 0u32 {
+		return 30;
+	}
+	0
+}
+
+fn main() -> i32 {
+	let rc: i32 = with CatchPlatformError {} handle {
+		run_clear_color_test()
+	};
+	if rc != 0 {
+		print_str("FAIL: clear_color_test returned ");
+		println_int(rc);
+		return rc;
+	}
+	let destroy_issues: u32 = marrow.window.last_destroy_validation_issues();
+	if destroy_issues != 0u32 {
+		print_str("FAIL: destroy validation issues: ");
+		println_int(destroy_issues as i32);
+		return 31;
+	}
+	println_str("ok: 0 Vulkan validation errors, warnings, or destroy leaks");
+	0
+}
