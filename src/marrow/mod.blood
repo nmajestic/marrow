@@ -1,0 +1,18 @@
+mod backend;
+pub mod error;
+pub mod window;
+
+pub use error.PlatformErrorCode;
+pub use error.PlatformError;
+pub use error.CatchPlatformError;
+pub use error.error_code_from_i32;
+pub use error.error_code_to_i32;
+pub use error.error_code_name;
+
+pub use window.Extent2D;
+pub use window.ClearColor;
+pub use window.RgbaPixel;
+pub use window.WindowConfig;
+pub use window.Window;
+pub use window.rgba_at;
+pub use window.last_destroy_validation_issues;

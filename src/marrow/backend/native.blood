@@ -1,0 +1,282 @@
+bridge "C" MarrowNative {
+	type MarrowPlatformContext;
+
+	struct MarrowWindowDesc {
+		title: *const u8,
+		width: u32,
+		height: u32,
+		flags: u32,
+	}
+
+	struct MarrowExtent2D {
+		width: u32,
+		height: u32,
+	}
+
+	struct MarrowClearColor {
+		r: f32,
+		g: f32,
+		b: f32,
+		a: f32,
+	}
+
+	struct ContextSlot {
+		ptr: *mut u8,
+	}
+
+	fn malloc(size: usize) -> *mut u8;
+	fn free(ptr: *mut u8) -> ();
+
+	fn marrow_platform_create(
+		desc: *const MarrowNative.MarrowWindowDesc,
+		out_ctx: *mut MarrowNative.ContextSlot,
+	) -> i32;
+	fn marrow_platform_destroy(ctx: *mut u8) -> i32;
+	fn marrow_platform_poll_events(ctx: *mut u8) -> i32;
+	fn marrow_platform_should_close(ctx: *const u8) -> i32;
+	fn marrow_platform_get_size(
+		ctx: *const u8,
+		out_size: *mut MarrowNative.MarrowExtent2D,
+	) -> i32;
+	fn marrow_platform_get_pixel_size(
+		ctx: *const u8,
+		out_size: *mut MarrowNative.MarrowExtent2D,
+	) -> i32;
+	fn marrow_platform_begin_clear(
+		ctx: *mut u8,
+		color: *const MarrowNative.MarrowClearColor,
+	) -> i32;
+	fn marrow_platform_end_frame(ctx: *mut u8) -> i32;
+	fn marrow_platform_readback_rgba(
+		ctx: *mut u8,
+		out_rgba: *mut u8,
+		byte_len: u32,
+	) -> i32;
+	fn marrow_platform_validation_error_count(ctx: *const u8) -> u32;
+	fn marrow_platform_validation_warning_count(ctx: *const u8) -> u32;
+	fn marrow_platform_last_destroy_validation_issues() -> u32;
+}
+
+pub fn err_ok() -> i32 { 0 }
+pub fn err_invalid_arg() -> i32 { 1 }
+pub fn err_alloc_failed() -> i32 { 2 }
+pub fn err_invalid_state() -> i32 { 15 }
+
+pub fn flag_headless() -> u32 { 1u32 }
+pub fn flag_validation() -> u32 { 2u32 }
+pub fn flag_simulate_fail() -> u32 { 4u32 }
+
+pub struct NativeWindowHandle {
+	raw_addr: u64,
+}
+
+pub fn null_handle() -> NativeWindowHandle {
+	NativeWindowHandle { raw_addr: 0u64 }
+}
+
+pub fn is_valid(handle: &NativeWindowHandle) -> bool {
+	handle.raw_addr != 0u64
+}
+
+fn alloc_c_string(s: &str) -> *mut u8 {
+	let bytes: &[u8] = s.as_bytes();
+	let len: usize = bytes.len();
+	let buf: *mut u8 = MarrowNative.malloc(len + 1usize);
+	let base_addr: u64 = @unsafe { (buf as usize) as u64 };
+	if base_addr == 0u64 {
+		return buf;
+	}
+	for i in 0usize..len {
+		ptr_write_u8(base_addr + (i as u64), bytes[i]);
+	}
+	ptr_write_u8(base_addr + (len as u64), 0u8);
+	buf
+}
+
+pub fn create(
+	title: &str,
+	width: u32,
+	height: u32,
+	flags: u32,
+	out_handle: &mut NativeWindowHandle,
+) -> i32 {
+	let c_title: *mut u8 = alloc_c_string(title);
+	let title_addr: u64 = @unsafe { (c_title as usize) as u64 };
+	if title_addr == 0u64 {
+		return err_alloc_failed();
+	}
+	let desc = MarrowNative.MarrowWindowDesc {
+		title: @unsafe { c_title as *const u8 },
+		width: width,
+		height: height,
+		flags: flags,
+	};
+	let mut slot = MarrowNative.ContextSlot {
+		ptr: @unsafe { 0usize as *mut u8 },
+	};
+	let rc: i32 = @unsafe {
+		MarrowNative.marrow_platform_create(
+			&desc as *const MarrowNative.MarrowWindowDesc,
+			&mut slot as *mut MarrowNative.ContextSlot,
+		)
+	};
+	MarrowNative.free(c_title);
+	if rc == err_ok() {
+		let ctx_addr: u64 = @unsafe { (slot.ptr as usize) as u64 };
+		out_handle.raw_addr = ctx_addr;
+	} else {
+		out_handle.raw_addr = 0u64;
+	}
+	rc
+}
+
+pub fn destroy(handle: NativeWindowHandle) -> i32 {
+	if handle.raw_addr == 0u64 {
+		return err_ok();
+	}
+	let ptr: *mut u8 = @unsafe { (handle.raw_addr as usize) as *mut u8 };
+	MarrowNative.marrow_platform_destroy(ptr)
+}
+
+pub fn poll_events(handle: &NativeWindowHandle) -> i32 {
+	if handle.raw_addr == 0u64 {
+		return err_invalid_state();
+	}
+	let ptr: *mut u8 = @unsafe { (handle.raw_addr as usize) as *mut u8 };
+	MarrowNative.marrow_platform_poll_events(ptr)
+}
+
+pub fn should_close(handle: &NativeWindowHandle) -> bool {
+	if handle.raw_addr == 0u64 {
+		return true;
+	}
+	let ptr: *const u8 = @unsafe { (handle.raw_addr as usize) as *const u8 };
+	MarrowNative.marrow_platform_should_close(ptr) != 0
+}
+
+pub fn get_size(
+	handle: &NativeWindowHandle,
+	out_width: &mut u32,
+	out_height: &mut u32,
+) -> i32 {
+	if handle.raw_addr == 0u64 {
+		return err_invalid_state();
+	}
+	let ptr: *const u8 = @unsafe { (handle.raw_addr as usize) as *const u8 };
+	let mut ext = MarrowNative.MarrowExtent2D { width: 0u32, height: 0u32 };
+	let rc: i32 = @unsafe {
+		MarrowNative.marrow_platform_get_size(
+			ptr,
+			&mut ext as *mut MarrowNative.MarrowExtent2D,
+		)
+	};
+	if rc == err_ok() {
+		*out_width = ext.width;
+		*out_height = ext.height;
+	}
+	rc
+}
+
+pub fn get_pixel_size(
+	handle: &NativeWindowHandle,
+	out_width: &mut u32,
+	out_height: &mut u32,
+) -> i32 {
+	if handle.raw_addr == 0u64 {
+		return err_invalid_state();
+	}
+	let ptr: *const u8 = @unsafe { (handle.raw_addr as usize) as *const u8 };
+	let mut ext = MarrowNative.MarrowExtent2D { width: 0u32, height: 0u32 };
+	let rc: i32 = @unsafe {
+		MarrowNative.marrow_platform_get_pixel_size(
+			ptr,
+			&mut ext as *mut MarrowNative.MarrowExtent2D,
+		)
+	};
+	if rc == err_ok() {
+		*out_width = ext.width;
+		*out_height = ext.height;
+	}
+	rc
+}
+
+pub fn begin_clear(
+	handle: &NativeWindowHandle,
+	r: f32,
+	g: f32,
+	b: f32,
+	a: f32,
+) -> i32 {
+	if handle.raw_addr == 0u64 {
+		return err_invalid_state();
+	}
+	let ptr: *mut u8 = @unsafe { (handle.raw_addr as usize) as *mut u8 };
+	let color = MarrowNative.MarrowClearColor { r: r, g: g, b: b, a: a };
+	@unsafe {
+		MarrowNative.marrow_platform_begin_clear(
+			ptr,
+			&color as *const MarrowNative.MarrowClearColor,
+		)
+	}
+}
+
+pub fn end_frame(handle: &NativeWindowHandle) -> i32 {
+	if handle.raw_addr == 0u64 {
+		return err_invalid_state();
+	}
+	let ptr: *mut u8 = @unsafe { (handle.raw_addr as usize) as *mut u8 };
+	MarrowNative.marrow_platform_end_frame(ptr)
+}
+
+pub fn readback_rgba(
+	handle: &NativeWindowHandle,
+	width: u32,
+	height: u32,
+	out_pixels: &mut Vec<u8>,
+) -> i32 {
+	if handle.raw_addr == 0u64 {
+		return err_invalid_state();
+	}
+	let byte_count_u64: u64 = (width as u64) * (height as u64) * 4u64;
+	if byte_count_u64 == 0u64 || byte_count_u64 > 4294967295u64 {
+		return err_invalid_arg();
+	}
+	let byte_len_usize: usize = byte_count_u64 as usize;
+	let byte_len_u32: u32 = byte_count_u64 as u32;
+	let buf: *mut u8 = MarrowNative.malloc(byte_len_usize);
+	let buf_addr: u64 = @unsafe { (buf as usize) as u64 };
+	if buf_addr == 0u64 {
+		return err_alloc_failed();
+	}
+	let ptr: *mut u8 = @unsafe { (handle.raw_addr as usize) as *mut u8 };
+	let rc: i32 = MarrowNative.marrow_platform_readback_rgba(ptr, buf, byte_len_u32);
+	if rc == err_ok() {
+		out_pixels.clear();
+		for i in 0usize..byte_len_usize {
+			let b: u8 = ptr_read_u8(buf_addr + (i as u64));
+			out_pixels.push(b);
+		}
+	}
+	MarrowNative.free(buf);
+	rc
+}
+
+pub fn validation_error_count(handle: &NativeWindowHandle) -> u32 {
+	if handle.raw_addr == 0u64 {
+		return 0u32;
+	}
+	let ptr: *const u8 = @unsafe { (handle.raw_addr as usize) as *const u8 };
+	MarrowNative.marrow_platform_validation_error_count(ptr)
+}
+
+pub fn validation_warning_count(handle: &NativeWindowHandle) -> u32 {
+	if handle.raw_addr == 0u64 {
+		return 0u32;
+	}
+	let ptr: *const u8 = @unsafe { (handle.raw_addr as usize) as *const u8 };
+	MarrowNative.marrow_platform_validation_warning_count(ptr)
+}
+
+pub fn last_destroy_validation_issues() -> u32 {
+	MarrowNative.marrow_platform_last_destroy_validation_issues()
+}

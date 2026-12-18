@@ -1,0 +1,188 @@
+pub struct Extent2D {
+	pub width: u32,
+	pub height: u32,
+}
+
+pub struct ClearColor {
+	pub r: f32,
+	pub g: f32,
+	pub b: f32,
+	pub a: f32,
+}
+
+impl ClearColor {
+	pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> ClearColor {
+		ClearColor { r: r, g: g, b: b, a: a }
+	}
+
+	pub fn from_rgb_u8(r: u8, g: u8, b: u8) -> ClearColor {
+		ClearColor {
+			r: (r as f32) / 255.0f32,
+			g: (g as f32) / 255.0f32,
+			b: (b as f32) / 255.0f32,
+			a: 1.0f32,
+		}
+	}
+}
+
+pub struct RgbaPixel {
+	pub r: u8,
+	pub g: u8,
+	pub b: u8,
+	pub a: u8,
+}
+
+pub struct WindowConfig {
+	pub title: &str,
+	pub width: u32,
+	pub height: u32,
+	pub headless: bool,
+	pub validation: bool,
+}
+
+impl WindowConfig {
+	pub fn windowed(title: &str, width: u32, height: u32) -> WindowConfig {
+		WindowConfig {
+			title: title,
+			width: width,
+			height: height,
+			headless: false,
+			validation: false,
+		}
+	}
+
+	pub fn headless(width: u32, height: u32, validation: bool) -> WindowConfig {
+		WindowConfig {
+			title: "marrow-headless",
+			width: width,
+			height: height,
+			headless: true,
+			validation: validation,
+		}
+	}
+}
+
+pub struct Window {
+	handle: backend.native.NativeWindowHandle,
+}
+
+fn config_flags(config: &WindowConfig) -> u32 {
+	let mut flags: u32 = 0u32;
+	if config.headless {
+		flags = flags | backend.native.flag_headless();
+	}
+	if config.validation {
+		flags = flags | backend.native.flag_validation();
+	}
+	flags
+}
+
+fn fail_if_err(rc: i32) / {error.PlatformError} {
+	if rc != backend.native.err_ok() {
+		let _aborted: i32 = perform error.PlatformError.fail(rc);
+	}
+}
+
+impl Window {
+	pub fn create(config: &WindowConfig) -> Window / {error.PlatformError} {
+		let mut handle = backend.native.null_handle();
+		let flags: u32 = config_flags(config);
+		let rc: i32 = backend.native.create(
+			config.title,
+			config.width,
+			config.height,
+			flags,
+			&mut handle,
+		);
+		fail_if_err(rc);
+		Window { handle: handle }
+	}
+
+	pub fn create_simulated_failure() -> Window / {error.PlatformError} {
+		let mut handle = backend.native.null_handle();
+		let flags: u32 = backend.native.flag_headless() | backend.native.flag_simulate_fail();
+		let rc: i32 = backend.native.create(
+			"marrow-simulated-failure",
+			64u32,
+			64u32,
+			flags,
+			&mut handle,
+		);
+		fail_if_err(rc);
+		Window { handle: handle }
+	}
+
+	pub fn should_close(self: &Window) -> bool / {error.PlatformError} {
+		let rc: i32 = backend.native.poll_events(&self.handle);
+		fail_if_err(rc);
+		backend.native.should_close(&self.handle)
+	}
+
+	pub fn size(self: &Window) -> Extent2D / {error.PlatformError} {
+		let mut w: u32 = 0u32;
+		let mut h: u32 = 0u32;
+		let rc: i32 = backend.native.get_size(&self.handle, &mut w, &mut h);
+		fail_if_err(rc);
+		Extent2D { width: w, height: h }
+	}
+
+	pub fn pixel_size(self: &Window) -> Extent2D / {error.PlatformError} {
+		let mut w: u32 = 0u32;
+		let mut h: u32 = 0u32;
+		let rc: i32 = backend.native.get_pixel_size(&self.handle, &mut w, &mut h);
+		fail_if_err(rc);
+		Extent2D { width: w, height: h }
+	}
+
+	pub fn begin_clear(self: &Window, color: &ClearColor) -> () / {error.PlatformError} {
+		let rc: i32 = backend.native.begin_clear(
+			&self.handle,
+			color.r,
+			color.g,
+			color.b,
+			color.a,
+		);
+		fail_if_err(rc);
+	}
+
+	pub fn end_frame(self: &Window) -> () / {error.PlatformError} {
+		let rc: i32 = backend.native.end_frame(&self.handle);
+		fail_if_err(rc);
+	}
+
+	pub fn readback_rgba(self: &Window, out_pixels: &mut Vec<u8>) -> () / {error.PlatformError} {
+		let mut w: u32 = 0u32;
+		let mut h: u32 = 0u32;
+		let size_rc: i32 = backend.native.get_pixel_size(&self.handle, &mut w, &mut h);
+		fail_if_err(size_rc);
+		let rc: i32 = backend.native.readback_rgba(&self.handle, w, h, out_pixels);
+		fail_if_err(rc);
+	}
+
+	pub fn validation_error_count(self: &Window) -> u32 {
+		backend.native.validation_error_count(&self.handle)
+	}
+
+	pub fn validation_warning_count(self: &Window) -> u32 {
+		backend.native.validation_warning_count(&self.handle)
+	}
+
+	pub fn destroy(self: Window) -> () / {error.PlatformError} {
+		let rc: i32 = backend.native.destroy(self.handle);
+		fail_if_err(rc);
+	}
+}
+
+pub fn rgba_at(pixels: &Vec<u8>, width: u32, x: u32, y: u32) -> RgbaPixel {
+	let idx: usize = (((y * width) + x) * 4u32) as usize;
+	RgbaPixel {
+		r: pixels[idx],
+		g: pixels[idx + 1usize],
+		b: pixels[idx + 2usize],
+		a: pixels[idx + 3usize],
+	}
+}
+
+pub fn last_destroy_validation_issues() -> u32 {
+	backend.native.last_destroy_validation_issues()
+}
