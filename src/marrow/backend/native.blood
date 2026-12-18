@@ -20,6 +20,17 @@ bridge "C" MarrowNative {
 		a: f32,
 	}
 
+	struct MarrowRawInputEvent {
+		kind: u32,
+		code: u32,
+		modifiers: u32,
+		flags: u32,
+		x: f32,
+		y: f32,
+		dx: f32,
+		dy: f32,
+	}
+
 	struct ContextSlot {
 		ptr: *mut u8,
 	}
@@ -33,6 +44,13 @@ bridge "C" MarrowNative {
 	) -> i32;
 	fn marrow_platform_destroy(ctx: *mut u8) -> i32;
 	fn marrow_platform_poll_events(ctx: *mut u8) -> i32;
+	fn marrow_platform_pop_event(
+		ctx: *mut u8,
+		out_event: *mut MarrowNative.MarrowRawInputEvent,
+	) -> i32;
+	fn marrow_platform_pending_event_count(ctx: *const u8) -> u32;
+	fn marrow_platform_dropped_event_count(ctx: *const u8) -> u32;
+	fn marrow_platform_request_close(ctx: *mut u8) -> ();
 	fn marrow_platform_should_close(ctx: *const u8) -> i32;
 	fn marrow_platform_get_size(
 		ctx: *const u8,
@@ -144,6 +162,74 @@ pub fn poll_events(handle: &NativeWindowHandle) -> i32 {
 	}
 	let ptr: *mut u8 = @unsafe { (handle.raw_addr as usize) as *mut u8 };
 	MarrowNative.marrow_platform_poll_events(ptr)
+}
+
+pub fn pop_raw_event(
+	handle: &NativeWindowHandle,
+	out_kind: &mut u32,
+	out_code: &mut u32,
+	out_modifiers: &mut u32,
+	out_flags: &mut u32,
+	out_x: &mut f32,
+	out_y: &mut f32,
+	out_dx: &mut f32,
+	out_dy: &mut f32,
+) -> i32 {
+	if handle.raw_addr == 0u64 {
+		return err_invalid_state();
+	}
+	let ptr: *mut u8 = @unsafe { (handle.raw_addr as usize) as *mut u8 };
+	let mut ev = MarrowNative.MarrowRawInputEvent {
+		kind: 0u32,
+		code: 0u32,
+		modifiers: 0u32,
+		flags: 0u32,
+		x: 0.0f32,
+		y: 0.0f32,
+		dx: 0.0f32,
+		dy: 0.0f32,
+	};
+	let rc: i32 = @unsafe {
+		MarrowNative.marrow_platform_pop_event(
+			ptr,
+			&mut ev as *mut MarrowNative.MarrowRawInputEvent,
+		)
+	};
+	if rc == err_ok() {
+		*out_kind = ev.kind;
+		*out_code = ev.code;
+		*out_modifiers = ev.modifiers;
+		*out_flags = ev.flags;
+		*out_x = ev.x;
+		*out_y = ev.y;
+		*out_dx = ev.dx;
+		*out_dy = ev.dy;
+	}
+	rc
+}
+
+pub fn pending_event_count(handle: &NativeWindowHandle) -> u32 {
+	if handle.raw_addr == 0u64 {
+		return 0u32;
+	}
+	let ptr: *const u8 = @unsafe { (handle.raw_addr as usize) as *const u8 };
+	MarrowNative.marrow_platform_pending_event_count(ptr)
+}
+
+pub fn dropped_event_count(handle: &NativeWindowHandle) -> u32 {
+	if handle.raw_addr == 0u64 {
+		return 0u32;
+	}
+	let ptr: *const u8 = @unsafe { (handle.raw_addr as usize) as *const u8 };
+	MarrowNative.marrow_platform_dropped_event_count(ptr)
+}
+
+pub fn request_close(handle: &NativeWindowHandle) -> () {
+	if handle.raw_addr == 0u64 {
+		return;
+	}
+	let ptr: *mut u8 = @unsafe { (handle.raw_addr as usize) as *mut u8 };
+	MarrowNative.marrow_platform_request_close(ptr);
 }
 
 pub fn should_close(handle: &NativeWindowHandle) -> bool {

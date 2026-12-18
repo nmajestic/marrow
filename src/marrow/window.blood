@@ -118,6 +118,63 @@ impl Window {
 		backend.native.should_close(&self.handle)
 	}
 
+	pub fn poll_events(self: &Window) -> () / {error.PlatformError} {
+		let rc: i32 = backend.native.poll_events(&self.handle);
+		fail_if_err(rc);
+	}
+
+	pub fn is_close_requested(self: &Window) -> bool {
+		backend.native.should_close(&self.handle)
+	}
+
+	pub fn request_close(self: &Window) -> () {
+		backend.native.request_close(&self.handle);
+	}
+
+	pub fn pop_raw_event(self: &Window, out_event: &mut input.RawInputEvent) -> bool / {error.PlatformError} {
+		let mut kind: u32 = 0u32;
+		let mut code: u32 = 0u32;
+		let mut modifiers: u32 = 0u32;
+		let mut flags: u32 = 0u32;
+		let mut x: f32 = 0.0f32;
+		let mut y: f32 = 0.0f32;
+		let mut dx: f32 = 0.0f32;
+		let mut dy: f32 = 0.0f32;
+		let rc: i32 = backend.native.pop_raw_event(
+			&self.handle,
+			&mut kind,
+			&mut code,
+			&mut modifiers,
+			&mut flags,
+			&mut x,
+			&mut y,
+			&mut dx,
+			&mut dy,
+		);
+		fail_if_err(rc);
+		out_event.kind = kind;
+		out_event.code = code;
+		out_event.modifiers = modifiers;
+		out_event.flags = flags;
+		out_event.x = x;
+		out_event.y = y;
+		out_event.dx = dx;
+		out_event.dy = dy;
+		kind != input.event_kind_none()
+	}
+
+	pub fn poll_input_into(self: &Window, state: &mut input.InputState) -> i32 / {error.PlatformError} {
+		self.poll_events();
+		state.begin_frame();
+		let mut count: i32 = 0;
+		let mut ev = input.RawInputEvent.empty();
+		while self.pop_raw_event(&mut ev) {
+			state.apply_raw_event(&ev);
+			count = count + 1;
+		}
+		count
+	}
+
 	pub fn size(self: &Window) -> Extent2D / {error.PlatformError} {
 		let mut w: u32 = 0u32;
 		let mut h: u32 = 0u32;

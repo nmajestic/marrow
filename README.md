@@ -9,7 +9,7 @@ Through `v0.5.0`, Marrow covers math, SDL3 windowing and input, and a Vulkan 1.3
 | Milestone | Scope | Status |
 | --- | --- | --- |
 | `v0.1.0` | Toolchain spike, `tools/marrow.sh`, C11 SDL3/Vulkan shim, `PlatformError`, `Window`, `clear_window` | Complete |
-| `v0.2.0` | Pure Blood 2D math, `Camera2D`, SDL3 input state, fixed-timestep loop | Planned |
+| `v0.2.0` | Pure Blood 2D math, `Camera2D`, SDL3 input state, effects, fixed-timestep loop | Complete |
 | `v0.3.0` | Vulkan 2D sprite batcher, textures, `FrameToken`, blend modes | Planned |
 | `v0.4.0` | 2D shapes, offscreen render targets, text rendering, frame diagnostics | Planned |
 | `v0.5.0` | Public API polish, interactive sandbox, soak check, developer docs | Planned |
@@ -35,6 +35,7 @@ tools/marrow.sh check
 tools/marrow.sh test
 tools/marrow.sh build
 tools/marrow.sh run clear_window
+tools/marrow.sh run input_camera
 ```
 
 All driver subcommands work with no extra environment variables.
@@ -48,11 +49,14 @@ All driver subcommands work with no extra environment variables.
 | `tools/marrow.sh shaders` | Compile `shaders/*.{vert,frag}` with `glslc` and validate with `spirv-val` |
 | `tools/marrow.sh clean` | Remove `build/` and any stray `.blood-cache/` directories |
 
-To run the live demo with Vulkan validation enabled for 10 frames:
+To run the live demos with Vulkan validation enabled for 10 frames:
 
 ```bash
 MARROW_VK_VALIDATION=1 tools/marrow.sh run clear_window -- --max-frames 10
+MARROW_VK_VALIDATION=1 tools/marrow.sh run input_camera -- --max-frames 10
 ```
+
+In `input_camera`, press `W`, `A`, `S`, `D` or the arrow keys to pan the camera. Scroll the mouse wheel or press `=` and `-` to zoom. Press `Q` and `E` to rotate, `R` to reset, and `Escape` to quit. Resize the window to test HiDPI viewport updates.
 
 ## Minimal example
 
@@ -85,26 +89,38 @@ fn main() -> i32 {
 
 ```text
 docs/
-  architecture.md        Layering, safety boundary, error model, native shim, and build driver
+  architecture.md        Layering, safety boundary, error model, v0.2.0 subsystems, and build driver
   toolchain.md           Verified Blood seed, host packages, and compiler probes
 examples/
   clear_window.blood     1280x720 SDL3 + Vulkan 1.3 color-cycling window demo
+  input_camera.blood     Live WASD/wheel/resize/Escape camera demo on effects and FixedTimestepLoop
 native/marrow_platform/
   marrow_platform.h      Flat C11 public API header (no SDL or Vulkan includes)
-  platform_internal.h    Internal context struct and module prototypes
-  sdl_window.c           SDL3 window creation, event polling, and size queries
+  platform_internal.h    Internal context struct, input ring buffer, and module prototypes
+  sdl_window.c           SDL3 windowing, 256-entry event ring, and size queries
   vk_context.c           Vulkan 1.3 instance, validation messenger, device, and lifecycle
   vk_swapchain.c         Swapchain, 2 frames in flight, dynamic rendering, and offscreen readback
 src/marrow/
   mod.blood              Public module exports (keeps backend private)
   error.blood            PlatformErrorCode, PlatformError effect, and CatchPlatformError handler
   window.blood           Safe Window, WindowConfig, ClearColor, Extent2D, and RgbaPixel API
+  math.blood             Pure Blood Vec2, Vec3, Vec4, Mat3, Mat4, Rect, Color, and Transform2D
+  camera.blood           Orthographic Camera2D with HiDPI scaling and Vulkan NDC transforms
+  input.blood            Typed KeyCode, MouseButton, RawInputEvent, and InputState edge tracker
+  effects.blood          Single-op Clock, Input, and Window effects, request structs, and re-exports
+  loop.blood             FixedTimestepLoop with accumulator clamping and alpha interpolation
   backend/
     mod.blood            Internal backend module
     native.blood         Sole file containing bridge "C", @unsafe, and raw pointers
+    sdl_vulkan.blood     Live safe handlers (SdlClock, SdlInput, SdlWindow)
+    headless.blood       Deterministic replay handlers (ReplayClock, ReplayInput, ReplayWindow)
 tests/
+  camera_test.blood      Vulkan NDC corners, round-trips, HiDPI, and boundary-guard tests
   clear_color_test.blood Headless offscreen Vulkan clear-color RGBA readback test
+  input_test.blood       Key/mouse edges, repeat, delta accumulation, resize, quit, and focus loss
+  math_test.blood        Vector, matrix, Vulkan ortho, rect, color, and Transform2D tests
   platform_error_test.blood Simulated failure, invalid argument, and headless lifecycle test
+  replay_test.blood      FixedTimestepLoop clamping, bit-identical replay, and headless handler test
 tools/
   marrow.sh              Single-command shader, C11, Blood, safety, and test driver
 ```

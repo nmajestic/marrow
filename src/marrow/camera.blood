@@ -1,0 +1,245 @@
+// Conventions:
+// - Right-handed world space: +X right, +Y up.
+// - Screen space (logical viewport): (0, 0) top-left, (W, H) bottom-right.
+// - Pixel space (framebuffer): screen * pixel_scale.
+// - Vulkan NDC (via math.Mat4.ortho_vulkan):
+//     x in [-1, +1] left to right
+//     y in [-1, +1] top to bottom (flips world +Y up into Vulkan Y-down)
+//     z = 0.5 in [0, 1] for z = 0 world plane
+
+pub fn min_zoom() -> f32 {
+	0.0001f64 as f32
+}
+
+pub fn min_viewport() -> f32 {
+	1.0f32
+}
+
+pub fn min_pixel_scale() -> f32 {
+	0.0001f64 as f32
+}
+
+pub struct Camera2D {
+	position: math.Vec2,
+	zoom: f32,
+	rotation: f32,
+	viewport_width: f32,
+	viewport_height: f32,
+	pixel_scale: f32,
+}
+
+impl Camera2D {
+	pub fn new(viewport_width: f32, viewport_height: f32) -> Camera2D {
+		let w: f32 = math.max_f32(viewport_width, min_viewport());
+		let h: f32 = math.max_f32(viewport_height, min_viewport());
+		Camera2D {
+			position: math.Vec2.zero(),
+			zoom: 1.0f32,
+			rotation: 0.0f32,
+			viewport_width: w,
+			viewport_height: h,
+			pixel_scale: 1.0f32,
+		}
+	}
+
+	pub fn try_new(
+		viewport_width: f32,
+		viewport_height: f32,
+		zoom: f32,
+		pixel_scale: f32,
+	) -> Option<Camera2D> {
+		if !(viewport_width > 0.0f32) || !(viewport_height > 0.0f32) {
+			return Option.None;
+		}
+		if !(zoom > 0.0f32) || !(pixel_scale > 0.0f32) {
+			return Option.None;
+		}
+		Option.Some(Camera2D {
+			position: math.Vec2.zero(),
+			zoom: math.max_f32(zoom, min_zoom()),
+			rotation: 0.0f32,
+			viewport_width: viewport_width,
+			viewport_height: viewport_height,
+			pixel_scale: math.max_f32(pixel_scale, min_pixel_scale()),
+		})
+	}
+
+	pub fn position(self: &Camera2D) -> math.Vec2 {
+		math.Vec2.new(self.position.x, self.position.y)
+	}
+
+	pub fn zoom(self: &Camera2D) -> f32 {
+		self.zoom
+	}
+
+	pub fn rotation(self: &Camera2D) -> f32 {
+		self.rotation
+	}
+
+	pub fn viewport_size(self: &Camera2D) -> math.Vec2 {
+		math.Vec2.new(self.viewport_width, self.viewport_height)
+	}
+
+	pub fn viewport_width(self: &Camera2D) -> f32 {
+		self.viewport_width
+	}
+
+	pub fn viewport_height(self: &Camera2D) -> f32 {
+		self.viewport_height
+	}
+
+	pub fn pixel_scale(self: &Camera2D) -> f32 {
+		self.pixel_scale
+	}
+
+	pub fn pixel_size(self: &Camera2D) -> math.Vec2 {
+		math.Vec2.new(
+			self.viewport_width * self.pixel_scale,
+			self.viewport_height * self.pixel_scale,
+		)
+	}
+
+	pub fn set_position(self: &mut Camera2D, pos: math.Vec2) {
+		self.position = pos;
+	}
+
+	pub fn pan(self: &mut Camera2D, delta: math.Vec2) {
+		self.position = self.position.add(&delta);
+	}
+
+	pub fn set_rotation(self: &mut Camera2D, radians: f32) {
+		self.rotation = radians;
+	}
+
+	pub fn rotate_by(self: &mut Camera2D, delta_radians: f32) {
+		self.rotation = self.rotation + delta_radians;
+	}
+
+	pub fn set_zoom(self: &mut Camera2D, zoom: f32) -> bool {
+		if !(zoom > 0.0f32) {
+			return false;
+		}
+		self.zoom = math.max_f32(zoom, min_zoom());
+		true
+	}
+
+	pub fn zoom_by(self: &mut Camera2D, factor: f32) -> bool {
+		if !(factor > 0.0f32) {
+			return false;
+		}
+		self.zoom = math.max_f32(self.zoom * factor, min_zoom());
+		true
+	}
+
+	pub fn set_viewport(self: &mut Camera2D, width: f32, height: f32) -> bool {
+		if !(width > 0.0f32 && height > 0.0f32) {
+			return false;
+		}
+		self.viewport_width = width;
+		self.viewport_height = height;
+		true
+	}
+
+	pub fn set_pixel_scale(self: &mut Camera2D, scale: f32) -> bool {
+		if !(scale > 0.0f32) {
+			return false;
+		}
+		self.pixel_scale = math.max_f32(scale, min_pixel_scale());
+		true
+	}
+
+	pub fn set_viewport_from_extents(
+		self: &mut Camera2D,
+		logical: &window.Extent2D,
+		pixel: &window.Extent2D,
+	) -> bool {
+		if logical.width == 0u32 || logical.height == 0u32 {
+			return false;
+		}
+		if pixel.width == 0u32 || pixel.height == 0u32 {
+			return false;
+		}
+		let lw: f32 = logical.width as f32;
+		let lh: f32 = logical.height as f32;
+		let raw_scale: f32 = (pixel.width as f32) / lw;
+		self.viewport_width = lw;
+		self.viewport_height = lh;
+		self.pixel_scale = math.max_f32(raw_scale, min_pixel_scale());
+		true
+	}
+
+	pub fn view_matrix(self: &Camera2D) -> math.Mat4 {
+		let rot = math.Mat4.from_rotation_z(-self.rotation);
+		let trans = math.Mat4.from_translation(&math.Vec3.new(-self.position.x, -self.position.y, 0.0f32));
+		rot.mul(&trans)
+	}
+
+	pub fn proj_matrix(self: &Camera2D) -> math.Mat4 {
+		let half_w: f32 = self.viewport_width / (2.0f32 * self.zoom);
+		let half_h: f32 = self.viewport_height / (2.0f32 * self.zoom);
+		math.Mat4.ortho_vulkan(-half_w, half_w, -half_h, half_h, -1.0f32, 1.0f32)
+	}
+
+	pub fn view_proj(self: &Camera2D) -> math.Mat4 {
+		self.proj_matrix().mul(&self.view_matrix())
+	}
+
+	pub fn world_to_ndc(self: &Camera2D, world: &math.Vec2) -> math.Vec2 {
+		self.view_proj().transform_point2(world)
+	}
+
+	pub fn world_to_screen(self: &Camera2D, world: &math.Vec2) -> math.Vec2 {
+		let ndc = self.world_to_ndc(world);
+		let sx: f32 = (ndc.x + 1.0f32) * 0.5f32 * self.viewport_width;
+		let sy: f32 = (ndc.y + 1.0f32) * 0.5f32 * self.viewport_height;
+		math.Vec2.new(sx, sy)
+	}
+
+	pub fn screen_to_world(self: &Camera2D, screen: &math.Vec2) -> math.Vec2 {
+		let ndc_x: f32 = (screen.x / self.viewport_width) * 2.0f32 - 1.0f32;
+		let ndc_y: f32 = (screen.y / self.viewport_height) * 2.0f32 - 1.0f32;
+		let half_w: f32 = self.viewport_width / (2.0f32 * self.zoom);
+		let half_h: f32 = self.viewport_height / (2.0f32 * self.zoom);
+		let cam = math.Vec2.new(ndc_x * half_w, -ndc_y * half_h);
+		cam.rotate(self.rotation).add(&self.position)
+	}
+
+	pub fn world_to_pixel(self: &Camera2D, world: &math.Vec2) -> math.Vec2 {
+		self.world_to_screen(world).scale(self.pixel_scale)
+	}
+
+	pub fn pixel_to_world(self: &Camera2D, pixel: &math.Vec2) -> math.Vec2 {
+		self.screen_to_world(&pixel.scale(1.0f32 / self.pixel_scale))
+	}
+
+	pub fn visible_bounds(self: &Camera2D) -> math.Rect {
+		let c0 = self.screen_to_world(&math.Vec2.new(0.0f32, 0.0f32));
+		let c1 = self.screen_to_world(&math.Vec2.new(self.viewport_width, 0.0f32));
+		let c2 = self.screen_to_world(&math.Vec2.new(0.0f32, self.viewport_height));
+		let c3 = self.screen_to_world(&math.Vec2.new(
+			self.viewport_width,
+			self.viewport_height,
+		));
+
+		let mut min_x: f32 = math.min_f32(c0.x, c1.x);
+		min_x = math.min_f32(min_x, c2.x);
+		min_x = math.min_f32(min_x, c3.x);
+
+		let mut max_x: f32 = math.max_f32(c0.x, c1.x);
+		max_x = math.max_f32(max_x, c2.x);
+		max_x = math.max_f32(max_x, c3.x);
+
+		let mut min_y: f32 = math.min_f32(c0.y, c1.y);
+		min_y = math.min_f32(min_y, c2.y);
+		min_y = math.min_f32(min_y, c3.y);
+
+		let mut max_y: f32 = math.max_f32(c0.y, c1.y);
+		max_y = math.max_f32(max_y, c2.y);
+		max_y = math.max_f32(max_y, c3.y);
+
+		math.Rect.from_min_max(
+			&math.Vec2.new(min_x, min_y),
+			&math.Vec2.new(max_x, max_y),
+		)
+	}
+}

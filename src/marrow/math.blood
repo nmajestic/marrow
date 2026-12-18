@@ -1,0 +1,1107 @@
+// Conventions:
+// - Right-handed coordinate system: +X right, +Y up, +Z toward viewer.
+// - Column-major storage for Mat3 (col * 3 + row) and Mat4 (col * 4 + row),
+//   with column vectors on the right (M * v).
+// - Vulkan clip space (Mat4.ortho_vulkan):
+//     x in [left, right]   -> NDC [-1, +1]
+//     y = top              -> NDC -1 (top of Vulkan viewport)
+//     y = bottom           -> NDC +1 (bottom of Vulkan viewport)
+//     z = -near            -> NDC 0
+//     z = -far             -> NDC 1
+//   Passing bottom < top flips a Y-up world into Vulkan's Y-down NDC.
+//   Passing top < bottom maps a Y-down screen space directly into NDC.
+
+pub fn pi() -> f32 { 3.141592653589793f64 as f32 }
+pub fn tau() -> f32 { 6.283185307179586f64 as f32 }
+pub fn epsilon() -> f32 { 0.00001f64 as f32 }
+fn det_epsilon() -> f32 { 0.000000000001f64 as f32 }
+
+pub fn deg_to_rad(deg: f32) -> f32 {
+	deg * (pi() / 180.0f32)
+}
+
+pub fn rad_to_deg(rad: f32) -> f32 {
+	rad * (180.0f32 / pi())
+}
+
+pub fn min_f32(a: f32, b: f32) -> f32 {
+	if a < b { a } else { b }
+}
+
+pub fn max_f32(a: f32, b: f32) -> f32 {
+	if a > b { a } else { b }
+}
+
+pub fn clamp_f32(val: f32, lo: f32, hi: f32) -> f32 {
+	if val < lo {
+		lo
+	} else if val > hi {
+		hi
+	} else {
+		val
+	}
+}
+
+pub fn lerp_f32(a: f32, b: f32, t: f32) -> f32 {
+	a + (b - a) * t
+}
+
+pub fn approx_eq(a: f32, b: f32, tol: f32) -> bool {
+	abs_f32(a - b) <= tol
+}
+
+pub fn sin_f32(radians: f32) -> f32 {
+	sin(radians as f64) as f32
+}
+
+pub fn cos_f32(radians: f32) -> f32 {
+	cos(radians as f64) as f32
+}
+
+pub struct Vec2 {
+	pub x: f32,
+	pub y: f32,
+}
+
+impl Vec2 {
+	pub fn new(x: f32, y: f32) -> Vec2 {
+		Vec2 { x: x, y: y }
+	}
+
+	pub fn zero() -> Vec2 {
+		Vec2 { x: 0.0f32, y: 0.0f32 }
+	}
+
+	pub fn one() -> Vec2 {
+		Vec2 { x: 1.0f32, y: 1.0f32 }
+	}
+
+	pub fn splat(v: f32) -> Vec2 {
+		Vec2 { x: v, y: v }
+	}
+
+	pub fn unit_x() -> Vec2 {
+		Vec2 { x: 1.0f32, y: 0.0f32 }
+	}
+
+	pub fn unit_y() -> Vec2 {
+		Vec2 { x: 0.0f32, y: 1.0f32 }
+	}
+
+	pub fn add(self: &Vec2, rhs: &Vec2) -> Vec2 {
+		Vec2 { x: self.x + rhs.x, y: self.y + rhs.y }
+	}
+
+	pub fn sub(self: &Vec2, rhs: &Vec2) -> Vec2 {
+		Vec2 { x: self.x - rhs.x, y: self.y - rhs.y }
+	}
+
+	pub fn scale(self: &Vec2, s: f32) -> Vec2 {
+		Vec2 { x: self.x * s, y: self.y * s }
+	}
+
+	pub fn mul_elem(self: &Vec2, rhs: &Vec2) -> Vec2 {
+		Vec2 { x: self.x * rhs.x, y: self.y * rhs.y }
+	}
+
+	pub fn neg(self: &Vec2) -> Vec2 {
+		Vec2 { x: -self.x, y: -self.y }
+	}
+
+	pub fn dot(self: &Vec2, rhs: &Vec2) -> f32 {
+		self.x * rhs.x + self.y * rhs.y
+	}
+
+	pub fn cross(self: &Vec2, rhs: &Vec2) -> f32 {
+		self.x * rhs.y - self.y * rhs.x
+	}
+
+	pub fn length_sq(self: &Vec2) -> f32 {
+		self.x * self.x + self.y * self.y
+	}
+
+	pub fn length(self: &Vec2) -> f32 {
+		sqrt_f32(self.length_sq())
+	}
+
+	pub fn distance(self: &Vec2, rhs: &Vec2) -> f32 {
+		self.sub(rhs).length()
+	}
+
+	pub fn normalize(self: &Vec2) -> Vec2 {
+		let len_sq: f32 = self.length_sq();
+		if len_sq <= det_epsilon() {
+			return Vec2.zero();
+		}
+		let inv: f32 = 1.0f32 / sqrt_f32(len_sq);
+		Vec2 { x: self.x * inv, y: self.y * inv }
+	}
+
+	pub fn lerp(self: &Vec2, rhs: &Vec2, t: f32) -> Vec2 {
+		Vec2 {
+			x: lerp_f32(self.x, rhs.x, t),
+			y: lerp_f32(self.y, rhs.y, t),
+		}
+	}
+
+	pub fn rotate(self: &Vec2, radians: f32) -> Vec2 {
+		let c: f32 = cos_f32(radians);
+		let s: f32 = sin_f32(radians);
+		Vec2 {
+			x: self.x * c - self.y * s,
+			y: self.x * s + self.y * c,
+		}
+	}
+
+	pub fn perp(self: &Vec2) -> Vec2 {
+		Vec2 { x: -self.y, y: self.x }
+	}
+
+	pub fn approx_eq(self: &Vec2, rhs: &Vec2, tol: f32) -> bool {
+		approx_eq(self.x, rhs.x, tol) && approx_eq(self.y, rhs.y, tol)
+	}
+}
+
+pub struct Vec3 {
+	pub x: f32,
+	pub y: f32,
+	pub z: f32,
+}
+
+impl Vec3 {
+	pub fn new(x: f32, y: f32, z: f32) -> Vec3 {
+		Vec3 { x: x, y: y, z: z }
+	}
+
+	pub fn zero() -> Vec3 {
+		Vec3 { x: 0.0f32, y: 0.0f32, z: 0.0f32 }
+	}
+
+	pub fn one() -> Vec3 {
+		Vec3 { x: 1.0f32, y: 1.0f32, z: 1.0f32 }
+	}
+
+	pub fn from_vec2(v: &Vec2, z: f32) -> Vec3 {
+		Vec3 { x: v.x, y: v.y, z: z }
+	}
+
+	pub fn add(self: &Vec3, rhs: &Vec3) -> Vec3 {
+		Vec3 { x: self.x + rhs.x, y: self.y + rhs.y, z: self.z + rhs.z }
+	}
+
+	pub fn sub(self: &Vec3, rhs: &Vec3) -> Vec3 {
+		Vec3 { x: self.x - rhs.x, y: self.y - rhs.y, z: self.z - rhs.z }
+	}
+
+	pub fn scale(self: &Vec3, s: f32) -> Vec3 {
+		Vec3 { x: self.x * s, y: self.y * s, z: self.z * s }
+	}
+
+	pub fn mul_elem(self: &Vec3, rhs: &Vec3) -> Vec3 {
+		Vec3 { x: self.x * rhs.x, y: self.y * rhs.y, z: self.z * rhs.z }
+	}
+
+	pub fn neg(self: &Vec3) -> Vec3 {
+		Vec3 { x: -self.x, y: -self.y, z: -self.z }
+	}
+
+	pub fn dot(self: &Vec3, rhs: &Vec3) -> f32 {
+		self.x * rhs.x + self.y * rhs.y + self.z * rhs.z
+	}
+
+	pub fn cross(self: &Vec3, rhs: &Vec3) -> Vec3 {
+		Vec3 {
+			x: self.y * rhs.z - self.z * rhs.y,
+			y: self.z * rhs.x - self.x * rhs.z,
+			z: self.x * rhs.y - self.y * rhs.x,
+		}
+	}
+
+	pub fn length_sq(self: &Vec3) -> f32 {
+		self.x * self.x + self.y * self.y + self.z * self.z
+	}
+
+	pub fn length(self: &Vec3) -> f32 {
+		sqrt_f32(self.length_sq())
+	}
+
+	pub fn normalize(self: &Vec3) -> Vec3 {
+		let len_sq: f32 = self.length_sq();
+		if len_sq <= det_epsilon() {
+			return Vec3.zero();
+		}
+		let inv: f32 = 1.0f32 / sqrt_f32(len_sq);
+		Vec3 { x: self.x * inv, y: self.y * inv, z: self.z * inv }
+	}
+
+	pub fn lerp(self: &Vec3, rhs: &Vec3, t: f32) -> Vec3 {
+		Vec3 {
+			x: lerp_f32(self.x, rhs.x, t),
+			y: lerp_f32(self.y, rhs.y, t),
+			z: lerp_f32(self.z, rhs.z, t),
+		}
+	}
+
+	pub fn xy(self: &Vec3) -> Vec2 {
+		Vec2 { x: self.x, y: self.y }
+	}
+
+	pub fn approx_eq(self: &Vec3, rhs: &Vec3, tol: f32) -> bool {
+		approx_eq(self.x, rhs.x, tol) && approx_eq(self.y, rhs.y, tol) && approx_eq(self.z, rhs.z, tol)
+	}
+}
+
+pub struct Vec4 {
+	pub x: f32,
+	pub y: f32,
+	pub z: f32,
+	pub w: f32,
+}
+
+impl Vec4 {
+	pub fn new(x: f32, y: f32, z: f32, w: f32) -> Vec4 {
+		Vec4 { x: x, y: y, z: z, w: w }
+	}
+
+	pub fn zero() -> Vec4 {
+		Vec4 { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 0.0f32 }
+	}
+
+	pub fn one() -> Vec4 {
+		Vec4 { x: 1.0f32, y: 1.0f32, z: 1.0f32, w: 1.0f32 }
+	}
+
+	pub fn from_vec3(v: &Vec3, w: f32) -> Vec4 {
+		Vec4 { x: v.x, y: v.y, z: v.z, w: w }
+	}
+
+	pub fn add(self: &Vec4, rhs: &Vec4) -> Vec4 {
+		Vec4 {
+			x: self.x + rhs.x,
+			y: self.y + rhs.y,
+			z: self.z + rhs.z,
+			w: self.w + rhs.w,
+		}
+	}
+
+	pub fn sub(self: &Vec4, rhs: &Vec4) -> Vec4 {
+		Vec4 {
+			x: self.x - rhs.x,
+			y: self.y - rhs.y,
+			z: self.z - rhs.z,
+			w: self.w - rhs.w,
+		}
+	}
+
+	pub fn scale(self: &Vec4, s: f32) -> Vec4 {
+		Vec4 {
+			x: self.x * s,
+			y: self.y * s,
+			z: self.z * s,
+			w: self.w * s,
+		}
+	}
+
+	pub fn mul_elem(self: &Vec4, rhs: &Vec4) -> Vec4 {
+		Vec4 {
+			x: self.x * rhs.x,
+			y: self.y * rhs.y,
+			z: self.z * rhs.z,
+			w: self.w * rhs.w,
+		}
+	}
+
+	pub fn neg(self: &Vec4) -> Vec4 {
+		Vec4 { x: -self.x, y: -self.y, z: -self.z, w: -self.w }
+	}
+
+	pub fn dot(self: &Vec4, rhs: &Vec4) -> f32 {
+		self.x * rhs.x + self.y * rhs.y + self.z * rhs.z + self.w * rhs.w
+	}
+
+	pub fn length_sq(self: &Vec4) -> f32 {
+		self.dot(self)
+	}
+
+	pub fn length(self: &Vec4) -> f32 {
+		sqrt_f32(self.length_sq())
+	}
+
+	pub fn normalize(self: &Vec4) -> Vec4 {
+		let len_sq: f32 = self.length_sq();
+		if len_sq <= det_epsilon() {
+			return Vec4.zero();
+		}
+		let inv: f32 = 1.0f32 / sqrt_f32(len_sq);
+		Vec4 {
+			x: self.x * inv,
+			y: self.y * inv,
+			z: self.z * inv,
+			w: self.w * inv,
+		}
+	}
+
+	pub fn lerp(self: &Vec4, rhs: &Vec4, t: f32) -> Vec4 {
+		Vec4 {
+			x: lerp_f32(self.x, rhs.x, t),
+			y: lerp_f32(self.y, rhs.y, t),
+			z: lerp_f32(self.z, rhs.z, t),
+			w: lerp_f32(self.w, rhs.w, t),
+		}
+	}
+
+	pub fn xyz(self: &Vec4) -> Vec3 {
+		Vec3 { x: self.x, y: self.y, z: self.z }
+	}
+
+	pub fn xy(self: &Vec4) -> Vec2 {
+		Vec2 { x: self.x, y: self.y }
+	}
+
+	pub fn approx_eq(self: &Vec4, rhs: &Vec4, tol: f32) -> bool {
+		approx_eq(self.x, rhs.x, tol) &&
+			approx_eq(self.y, rhs.y, tol) &&
+			approx_eq(self.z, rhs.z, tol) &&
+			approx_eq(self.w, rhs.w, tol)
+	}
+}
+
+pub struct Mat3 {
+	pub m: [f32; 9],
+}
+
+impl Mat3 {
+	pub fn zero() -> Mat3 {
+		Mat3 { m: [0.0f32; 9] }
+	}
+
+	pub fn identity() -> Mat3 {
+		let mut r = Mat3.zero();
+		r.m[0usize] = 1.0f32;
+		r.m[4usize] = 1.0f32;
+		r.m[8usize] = 1.0f32;
+		r
+	}
+
+	pub fn from_cols(c0: &Vec3, c1: &Vec3, c2: &Vec3) -> Mat3 {
+		let mut r = Mat3.zero();
+		r.m[0usize] = c0.x;
+		r.m[1usize] = c0.y;
+		r.m[2usize] = c0.z;
+		r.m[3usize] = c1.x;
+		r.m[4usize] = c1.y;
+		r.m[5usize] = c1.z;
+		r.m[6usize] = c2.x;
+		r.m[7usize] = c2.y;
+		r.m[8usize] = c2.z;
+		r
+	}
+
+	pub fn from_translation(t: &Vec2) -> Mat3 {
+		let mut r = Mat3.identity();
+		r.m[6usize] = t.x;
+		r.m[7usize] = t.y;
+		r
+	}
+
+	pub fn from_scale(s: &Vec2) -> Mat3 {
+		let mut r = Mat3.zero();
+		r.m[0usize] = s.x;
+		r.m[4usize] = s.y;
+		r.m[8usize] = 1.0f32;
+		r
+	}
+
+	pub fn from_rotation(radians: f32) -> Mat3 {
+		let c: f32 = cos_f32(radians);
+		let s: f32 = sin_f32(radians);
+		let mut r = Mat3.identity();
+		r.m[0usize] = c;
+		r.m[1usize] = s;
+		r.m[3usize] = -s;
+		r.m[4usize] = c;
+		r
+	}
+
+	pub fn get(self: &Mat3, col: usize, row: usize) -> f32 {
+		self.m[col * 3usize + row]
+	}
+
+	pub fn set(self: &mut Mat3, col: usize, row: usize, val: f32) {
+		self.m[col * 3usize + row] = val;
+	}
+
+	pub fn mul(self: &Mat3, rhs: &Mat3) -> Mat3 {
+		let mut out = Mat3.zero();
+		for c in 0usize..3usize {
+			for r in 0usize..3usize {
+				let mut sum: f32 = 0.0f32;
+				for k in 0usize..3usize {
+					sum = sum + self.get(k, r) * rhs.get(c, k);
+				}
+				out.m[c * 3usize + r] = sum;
+			}
+		}
+		out
+	}
+
+	pub fn mul_vec3(self: &Mat3, v: &Vec3) -> Vec3 {
+		Vec3 {
+			x: self.m[0usize] * v.x + self.m[3usize] * v.y + self.m[6usize] * v.z,
+			y: self.m[1usize] * v.x + self.m[4usize] * v.y + self.m[7usize] * v.z,
+			z: self.m[2usize] * v.x + self.m[5usize] * v.y + self.m[8usize] * v.z,
+		}
+	}
+
+	pub fn transform_point2(self: &Mat3, p: &Vec2) -> Vec2 {
+		let v = Vec3.from_vec2(p, 1.0f32);
+		let r = self.mul_vec3(&v);
+		if abs_f32(r.z) > det_epsilon() && abs_f32(r.z - 1.0f32) > det_epsilon() {
+			Vec2 { x: r.x / r.z, y: r.y / r.z }
+		} else {
+			Vec2 { x: r.x, y: r.y }
+		}
+	}
+
+	pub fn transform_vector2(self: &Mat3, v: &Vec2) -> Vec2 {
+		let v3 = Vec3.from_vec2(v, 0.0f32);
+		let r = self.mul_vec3(&v3);
+		Vec2 { x: r.x, y: r.y }
+	}
+
+	pub fn transpose(self: &Mat3) -> Mat3 {
+		let mut out = Mat3.zero();
+		for c in 0usize..3usize {
+			for r in 0usize..3usize {
+				out.m[c * 3usize + r] = self.get(r, c);
+			}
+		}
+		out
+	}
+
+	pub fn determinant(self: &Mat3) -> f32 {
+		let a00: f32 = self.get(0usize, 0usize);
+		let a01: f32 = self.get(1usize, 0usize);
+		let a02: f32 = self.get(2usize, 0usize);
+		let a10: f32 = self.get(0usize, 1usize);
+		let a11: f32 = self.get(1usize, 1usize);
+		let a12: f32 = self.get(2usize, 1usize);
+		let a20: f32 = self.get(0usize, 2usize);
+		let a21: f32 = self.get(1usize, 2usize);
+		let a22: f32 = self.get(2usize, 2usize);
+		let t0: f32 = a00 * (a11 * a22 - a12 * a21);
+		let t1: f32 = a01 * (a10 * a22 - a12 * a20);
+		let t2: f32 = a02 * (a10 * a21 - a11 * a20);
+		t0 - t1 + t2
+	}
+
+	pub fn inverse(self: &Mat3) -> Option<Mat3> {
+		let a00: f32 = self.get(0usize, 0usize);
+		let a01: f32 = self.get(1usize, 0usize);
+		let a02: f32 = self.get(2usize, 0usize);
+		let a10: f32 = self.get(0usize, 1usize);
+		let a11: f32 = self.get(1usize, 1usize);
+		let a12: f32 = self.get(2usize, 1usize);
+		let a20: f32 = self.get(0usize, 2usize);
+		let a21: f32 = self.get(1usize, 2usize);
+		let a22: f32 = self.get(2usize, 2usize);
+
+		let c00: f32 = a11 * a22 - a12 * a21;
+		let c01: f32 = -(a10 * a22 - a12 * a20);
+		let c02: f32 = a10 * a21 - a11 * a20;
+
+		let det: f32 = a00 * c00 + a01 * c01 + a02 * c02;
+		if abs_f32(det) <= det_epsilon() {
+			return Option.None;
+		}
+		let inv_det: f32 = 1.0f32 / det;
+
+		let mut out = Mat3.zero();
+		out.set(0usize, 0usize, c00 * inv_det);
+		out.set(0usize, 1usize, c01 * inv_det);
+		out.set(0usize, 2usize, c02 * inv_det);
+
+		out.set(1usize, 0usize, (-(a01 * a22 - a02 * a21)) * inv_det);
+		out.set(1usize, 1usize, (a00 * a22 - a02 * a20) * inv_det);
+		out.set(1usize, 2usize, (-(a00 * a21 - a01 * a20)) * inv_det);
+
+		out.set(2usize, 0usize, (a01 * a12 - a02 * a11) * inv_det);
+		out.set(2usize, 1usize, (-(a00 * a12 - a02 * a10)) * inv_det);
+		out.set(2usize, 2usize, (a00 * a11 - a01 * a10) * inv_det);
+		Option.Some(out)
+	}
+
+	pub fn approx_eq(self: &Mat3, rhs: &Mat3, tol: f32) -> bool {
+		for i in 0usize..9usize {
+			if !approx_eq(self.m[i], rhs.m[i], tol) {
+				return false;
+			}
+		}
+		true
+	}
+}
+
+pub struct Mat4 {
+	pub m: [f32; 16],
+}
+
+fn mat4_det3(
+	a00: f32, a01: f32, a02: f32,
+	a10: f32, a11: f32, a12: f32,
+	a20: f32, a21: f32, a22: f32,
+) -> f32 {
+	let t0: f32 = a00 * (a11 * a22 - a12 * a21);
+	let t1: f32 = a01 * (a10 * a22 - a12 * a20);
+	let t2: f32 = a02 * (a10 * a21 - a11 * a20);
+	t0 - t1 + t2
+}
+
+impl Mat4 {
+	pub fn zero() -> Mat4 {
+		Mat4 { m: [0.0f32; 16] }
+	}
+
+	pub fn identity() -> Mat4 {
+		let mut r = Mat4.zero();
+		r.m[0usize] = 1.0f32;
+		r.m[5usize] = 1.0f32;
+		r.m[10usize] = 1.0f32;
+		r.m[15usize] = 1.0f32;
+		r
+	}
+
+	pub fn from_cols(c0: &Vec4, c1: &Vec4, c2: &Vec4, c3: &Vec4) -> Mat4 {
+		let mut r = Mat4.zero();
+		r.m[0usize] = c0.x;
+		r.m[1usize] = c0.y;
+		r.m[2usize] = c0.z;
+		r.m[3usize] = c0.w;
+		r.m[4usize] = c1.x;
+		r.m[5usize] = c1.y;
+		r.m[6usize] = c1.z;
+		r.m[7usize] = c1.w;
+		r.m[8usize] = c2.x;
+		r.m[9usize] = c2.y;
+		r.m[10usize] = c2.z;
+		r.m[11usize] = c2.w;
+		r.m[12usize] = c3.x;
+		r.m[13usize] = c3.y;
+		r.m[14usize] = c3.z;
+		r.m[15usize] = c3.w;
+		r
+	}
+
+	pub fn from_translation(t: &Vec3) -> Mat4 {
+		let mut r = Mat4.identity();
+		r.m[12usize] = t.x;
+		r.m[13usize] = t.y;
+		r.m[14usize] = t.z;
+		r
+	}
+
+	pub fn from_scale(s: &Vec3) -> Mat4 {
+		let mut r = Mat4.zero();
+		r.m[0usize] = s.x;
+		r.m[5usize] = s.y;
+		r.m[10usize] = s.z;
+		r.m[15usize] = 1.0f32;
+		r
+	}
+
+	pub fn from_rotation_z(radians: f32) -> Mat4 {
+		let c: f32 = cos_f32(radians);
+		let s: f32 = sin_f32(radians);
+		let mut r = Mat4.identity();
+		r.m[0usize] = c;
+		r.m[1usize] = s;
+		r.m[4usize] = -s;
+		r.m[5usize] = c;
+		r
+	}
+
+	// Right-handed orthographic projection for Vulkan clip space.
+	// x in [left, right] -> [-1, +1]
+	// y = top            -> -1 (Vulkan top edge)
+	// y = bottom         -> +1 (Vulkan bottom edge)
+	// z = -near          ->  0
+	// z = -far           ->  1
+	pub fn ortho_vulkan(
+		left: f32,
+		right: f32,
+		bottom: f32,
+		top: f32,
+		near: f32,
+		far: f32,
+	) -> Mat4 {
+		let dx: f32 = right - left;
+		let dy: f32 = bottom - top;
+		let dz: f32 = far - near;
+		if abs_f32(dx) <= det_epsilon() || abs_f32(dy) <= det_epsilon() || abs_f32(dz) <= det_epsilon() {
+			return Mat4.identity();
+		}
+		let mut r = Mat4.zero();
+		r.m[0usize] = 2.0f32 / dx;
+		r.m[5usize] = 2.0f32 / dy;
+		r.m[10usize] = -1.0f32 / dz;
+		r.m[12usize] = -(right + left) / dx;
+		r.m[13usize] = -(bottom + top) / dy;
+		r.m[14usize] = -near / dz;
+		r.m[15usize] = 1.0f32;
+		r
+	}
+
+	pub fn get(self: &Mat4, col: usize, row: usize) -> f32 {
+		self.m[col * 4usize + row]
+	}
+
+	pub fn set(self: &mut Mat4, col: usize, row: usize, val: f32) {
+		self.m[col * 4usize + row] = val;
+	}
+
+	pub fn mul(self: &Mat4, rhs: &Mat4) -> Mat4 {
+		let mut out = Mat4.zero();
+		for c in 0usize..4usize {
+			for r in 0usize..4usize {
+				let mut sum: f32 = 0.0f32;
+				for k in 0usize..4usize {
+					sum = sum + self.get(k, r) * rhs.get(c, k);
+				}
+				out.m[c * 4usize + r] = sum;
+			}
+		}
+		out
+	}
+
+	pub fn mul_vec4(self: &Mat4, v: &Vec4) -> Vec4 {
+		Vec4 {
+			x: self.m[0usize] * v.x + self.m[4usize] * v.y + self.m[8usize] * v.z + self.m[12usize] * v.w,
+			y: self.m[1usize] * v.x + self.m[5usize] * v.y + self.m[9usize] * v.z + self.m[13usize] * v.w,
+			z: self.m[2usize] * v.x + self.m[6usize] * v.y + self.m[10usize] * v.z + self.m[14usize] * v.w,
+			w: self.m[3usize] * v.x + self.m[7usize] * v.y + self.m[11usize] * v.z + self.m[15usize] * v.w,
+		}
+	}
+
+	pub fn transform_point3(self: &Mat4, p: &Vec3) -> Vec3 {
+		let v = Vec4.from_vec3(p, 1.0f32);
+		let r = self.mul_vec4(&v);
+		if abs_f32(r.w) > det_epsilon() && abs_f32(r.w - 1.0f32) > det_epsilon() {
+			Vec3 { x: r.x / r.w, y: r.y / r.w, z: r.z / r.w }
+		} else {
+			Vec3 { x: r.x, y: r.y, z: r.z }
+		}
+	}
+
+	pub fn transform_point2(self: &Mat4, p: &Vec2) -> Vec2 {
+		let r = self.transform_point3(&Vec3.from_vec2(p, 0.0f32));
+		Vec2 { x: r.x, y: r.y }
+	}
+
+	pub fn transpose(self: &Mat4) -> Mat4 {
+		let mut out = Mat4.zero();
+		for c in 0usize..4usize {
+			for r in 0usize..4usize {
+				out.m[c * 4usize + r] = self.get(r, c);
+			}
+		}
+		out
+	}
+
+	fn cofactor(self: &Mat4, row: usize, col: usize) -> f32 {
+		let mut vals: [f32; 9] = [0.0f32; 9];
+		let mut idx: usize = 0usize;
+		for r in 0usize..4usize {
+			if r == row {
+				continue;
+			}
+			for c in 0usize..4usize {
+				if c == col {
+					continue;
+				}
+				vals[idx] = self.get(c, r);
+				idx = idx + 1usize;
+			}
+		}
+		let minor: f32 = mat4_det3(
+			vals[0usize], vals[1usize], vals[2usize],
+			vals[3usize], vals[4usize], vals[5usize],
+			vals[6usize], vals[7usize], vals[8usize],
+		);
+		if ((row + col) % 2usize) == 0usize {
+			minor
+		} else {
+			-minor
+		}
+	}
+
+	pub fn determinant(self: &Mat4) -> f32 {
+		let d0: f32 = self.get(0usize, 0usize) * self.cofactor(0usize, 0usize);
+		let d1: f32 = self.get(1usize, 0usize) * self.cofactor(0usize, 1usize);
+		let d2: f32 = self.get(2usize, 0usize) * self.cofactor(0usize, 2usize);
+		let d3: f32 = self.get(3usize, 0usize) * self.cofactor(0usize, 3usize);
+		d0 + d1 + d2 + d3
+	}
+
+	pub fn inverse(self: &Mat4) -> Option<Mat4> {
+		let c00: f32 = self.cofactor(0usize, 0usize);
+		let c01: f32 = self.cofactor(0usize, 1usize);
+		let c02: f32 = self.cofactor(0usize, 2usize);
+		let c03: f32 = self.cofactor(0usize, 3usize);
+
+		let d0: f32 = self.get(0usize, 0usize) * c00;
+		let d1: f32 = self.get(1usize, 0usize) * c01;
+		let d2: f32 = self.get(2usize, 0usize) * c02;
+		let d3: f32 = self.get(3usize, 0usize) * c03;
+		let det: f32 = d0 + d1 + d2 + d3;
+		if abs_f32(det) <= det_epsilon() {
+			return Option.None;
+		}
+		let inv_det: f32 = 1.0f32 / det;
+
+		let mut out = Mat4.zero();
+		out.set(0usize, 0usize, c00 * inv_det);
+		out.set(0usize, 1usize, c01 * inv_det);
+		out.set(0usize, 2usize, c02 * inv_det);
+		out.set(0usize, 3usize, c03 * inv_det);
+
+		for r in 1usize..4usize {
+			for c in 0usize..4usize {
+				out.set(r, c, self.cofactor(r, c) * inv_det);
+			}
+		}
+		Option.Some(out)
+	}
+
+	pub fn approx_eq(self: &Mat4, rhs: &Mat4, tol: f32) -> bool {
+		for i in 0usize..16usize {
+			if !approx_eq(self.m[i], rhs.m[i], tol) {
+				return false;
+			}
+		}
+		true
+	}
+}
+
+pub struct Rect {
+	pub x: f32,
+	pub y: f32,
+	pub width: f32,
+	pub height: f32,
+}
+
+impl Rect {
+	pub fn new(x: f32, y: f32, width: f32, height: f32) -> Rect {
+		Rect { x: x, y: y, width: width, height: height }
+	}
+
+	pub fn from_min_max(min_p: &Vec2, max_p: &Vec2) -> Rect {
+		Rect {
+			x: min_p.x,
+			y: min_p.y,
+			width: max_p.x - min_p.x,
+			height: max_p.y - min_p.y,
+		}
+	}
+
+	pub fn from_center_size(center: &Vec2, size: &Vec2) -> Rect {
+		Rect {
+			x: center.x - size.x * 0.5f32,
+			y: center.y - size.y * 0.5f32,
+			width: size.x,
+			height: size.y,
+		}
+	}
+
+	pub fn min(self: &Rect) -> Vec2 {
+		Vec2 { x: self.x, y: self.y }
+	}
+
+	pub fn max(self: &Rect) -> Vec2 {
+		Vec2 { x: self.x + self.width, y: self.y + self.height }
+	}
+
+	pub fn center(self: &Rect) -> Vec2 {
+		Vec2 {
+			x: self.x + self.width * 0.5f32,
+			y: self.y + self.height * 0.5f32,
+		}
+	}
+
+	pub fn size(self: &Rect) -> Vec2 {
+		Vec2 { x: self.width, y: self.height }
+	}
+
+	pub fn is_empty(self: &Rect) -> bool {
+		self.width <= 0.0f32 || self.height <= 0.0f32
+	}
+
+	pub fn area(self: &Rect) -> f32 {
+		if self.is_empty() {
+			0.0f32
+		} else {
+			self.width * self.height
+		}
+	}
+
+	pub fn contains_point(self: &Rect, p: &Vec2) -> bool {
+		if self.is_empty() {
+			return false;
+		}
+		p.x >= self.x && p.x <= self.x + self.width && p.y >= self.y && p.y <= self.y + self.height
+	}
+
+	pub fn contains_rect(self: &Rect, other: &Rect) -> bool {
+		if self.is_empty() || other.is_empty() {
+			return false;
+		}
+		other.x >= self.x &&
+			other.y >= self.y &&
+			other.x + other.width <= self.x + self.width &&
+			other.y + other.height <= self.y + self.height
+	}
+
+	pub fn intersects(self: &Rect, other: &Rect) -> bool {
+		if self.is_empty() || other.is_empty() {
+			return false;
+		}
+		self.x < other.x + other.width &&
+			self.x + self.width > other.x &&
+			self.y < other.y + other.height &&
+			self.y + self.height > other.y
+	}
+
+	pub fn intersection(self: &Rect, other: &Rect) -> Option<Rect> {
+		if !self.intersects(other) {
+			return Option.None;
+		}
+		let min_x: f32 = max_f32(self.x, other.x);
+		let min_y: f32 = max_f32(self.y, other.y);
+		let max_x: f32 = min_f32(self.x + self.width, other.x + other.width);
+		let max_y: f32 = min_f32(self.y + self.height, other.y + other.height);
+		Option.Some(Rect {
+			x: min_x,
+			y: min_y,
+			width: max_x - min_x,
+			height: max_y - min_y,
+		})
+	}
+
+	pub fn union_rect(self: &Rect, other: &Rect) -> Rect {
+		if self.is_empty() {
+			return Rect { x: other.x, y: other.y, width: other.width, height: other.height };
+		}
+		if other.is_empty() {
+			return Rect { x: self.x, y: self.y, width: self.width, height: self.height };
+		}
+		let min_x: f32 = min_f32(self.x, other.x);
+		let min_y: f32 = min_f32(self.y, other.y);
+		let max_x: f32 = max_f32(self.x + self.width, other.x + other.width);
+		let max_y: f32 = max_f32(self.y + self.height, other.y + other.height);
+		Rect {
+			x: min_x,
+			y: min_y,
+			width: max_x - min_x,
+			height: max_y - min_y,
+		}
+	}
+
+	pub fn approx_eq(self: &Rect, rhs: &Rect, tol: f32) -> bool {
+		approx_eq(self.x, rhs.x, tol) &&
+			approx_eq(self.y, rhs.y, tol) &&
+			approx_eq(self.width, rhs.width, tol) &&
+			approx_eq(self.height, rhs.height, tol)
+	}
+}
+
+fn float_to_u8(c: f32) -> u32 {
+	let clamped: f32 = clamp_f32(c, 0.0f32, 1.0f32);
+	let scaled: f32 = clamped * 255.0f32 + 0.5f32;
+	let v: u32 = scaled as u32;
+	if v > 255u32 { 255u32 } else { v }
+}
+
+fn srgb_channel_to_linear(c: f32) -> f32 {
+	let v: f32 = clamp_f32(c, 0.0f32, 1.0f32);
+	if v <= (0.04045f64 as f32) {
+		v / (12.92f64 as f32)
+	} else {
+		pow(((v as f64) + 0.055f64) / 1.055f64, 2.4f64) as f32
+	}
+}
+
+fn linear_channel_to_srgb(c: f32) -> f32 {
+	let v: f32 = clamp_f32(c, 0.0f32, 1.0f32);
+	if v <= (0.0031308f64 as f32) {
+		v * (12.92f64 as f32)
+	} else {
+		(1.055f64 * pow(v as f64, 1.0f64 / 2.4f64) - 0.055f64) as f32
+	}
+}
+
+pub struct Color {
+	pub r: f32,
+	pub g: f32,
+	pub b: f32,
+	pub a: f32,
+}
+
+impl Color {
+	pub fn rgba(r: f32, g: f32, b: f32, a: f32) -> Color {
+		Color { r: r, g: g, b: b, a: a }
+	}
+
+	pub fn rgb(r: f32, g: f32, b: f32) -> Color {
+		Color { r: r, g: g, b: b, a: 1.0f32 }
+	}
+
+	pub fn white() -> Color { Color { r: 1.0f32, g: 1.0f32, b: 1.0f32, a: 1.0f32 } }
+	pub fn black() -> Color { Color { r: 0.0f32, g: 0.0f32, b: 0.0f32, a: 1.0f32 } }
+	pub fn transparent() -> Color { Color { r: 0.0f32, g: 0.0f32, b: 0.0f32, a: 0.0f32 } }
+	pub fn red() -> Color { Color { r: 1.0f32, g: 0.0f32, b: 0.0f32, a: 1.0f32 } }
+	pub fn green() -> Color { Color { r: 0.0f32, g: 1.0f32, b: 0.0f32, a: 1.0f32 } }
+	pub fn blue() -> Color { Color { r: 0.0f32, g: 0.0f32, b: 1.0f32, a: 1.0f32 } }
+
+	pub fn from_rgba_u8(r: u8, g: u8, b: u8, a: u8) -> Color {
+		Color {
+			r: (r as f32) / 255.0f32,
+			g: (g as f32) / 255.0f32,
+			b: (b as f32) / 255.0f32,
+			a: (a as f32) / 255.0f32,
+		}
+	}
+
+	pub fn from_hex_rgba(hex: u32) -> Color {
+		let r: u8 = ((hex >> 24) & 255u32) as u8;
+		let g: u8 = ((hex >> 16) & 255u32) as u8;
+		let b: u8 = ((hex >> 8) & 255u32) as u8;
+		let a: u8 = (hex & 255u32) as u8;
+		Color.from_rgba_u8(r, g, b, a)
+	}
+
+	pub fn to_rgba8_packed(self: &Color) -> u32 {
+		let r: u32 = float_to_u8(self.r);
+		let g: u32 = float_to_u8(self.g);
+		let b: u32 = float_to_u8(self.b);
+		let a: u32 = float_to_u8(self.a);
+		(r << 24) | (g << 16) | (b << 8) | a
+	}
+
+	pub fn to_abgr8_packed(self: &Color) -> u32 {
+		let r: u32 = float_to_u8(self.r);
+		let g: u32 = float_to_u8(self.g);
+		let b: u32 = float_to_u8(self.b);
+		let a: u32 = float_to_u8(self.a);
+		(a << 24) | (b << 16) | (g << 8) | r
+	}
+
+	pub fn srgb_to_linear(self: &Color) -> Color {
+		Color {
+			r: srgb_channel_to_linear(self.r),
+			g: srgb_channel_to_linear(self.g),
+			b: srgb_channel_to_linear(self.b),
+			a: self.a,
+		}
+	}
+
+	pub fn linear_to_srgb(self: &Color) -> Color {
+		Color {
+			r: linear_channel_to_srgb(self.r),
+			g: linear_channel_to_srgb(self.g),
+			b: linear_channel_to_srgb(self.b),
+			a: self.a,
+		}
+	}
+
+	pub fn lerp(self: &Color, rhs: &Color, t: f32) -> Color {
+		Color {
+			r: lerp_f32(self.r, rhs.r, t),
+			g: lerp_f32(self.g, rhs.g, t),
+			b: lerp_f32(self.b, rhs.b, t),
+			a: lerp_f32(self.a, rhs.a, t),
+		}
+	}
+
+	pub fn to_clear_color(self: &Color) -> window.ClearColor {
+		window.ClearColor.rgba(self.r, self.g, self.b, self.a)
+	}
+
+	pub fn approx_eq(self: &Color, rhs: &Color, tol: f32) -> bool {
+		approx_eq(self.r, rhs.r, tol) &&
+			approx_eq(self.g, rhs.g, tol) &&
+			approx_eq(self.b, rhs.b, tol) &&
+			approx_eq(self.a, rhs.a, tol)
+	}
+}
+
+// Applies scale, then rotation, then translation (T * R * S).
+pub struct Transform2D {
+	pub position: Vec2,
+	pub rotation: f32,
+	pub scale: Vec2,
+}
+
+impl Transform2D {
+	pub fn identity() -> Transform2D {
+		Transform2D {
+			position: Vec2.zero(),
+			rotation: 0.0f32,
+			scale: Vec2.one(),
+		}
+	}
+
+	pub fn new(position: Vec2, rotation: f32, scale: Vec2) -> Transform2D {
+		Transform2D {
+			position: position,
+			rotation: rotation,
+			scale: scale,
+		}
+	}
+
+	pub fn from_translation(position: Vec2) -> Transform2D {
+		Transform2D {
+			position: position,
+			rotation: 0.0f32,
+			scale: Vec2.one(),
+		}
+	}
+
+	pub fn to_mat3(self: &Transform2D) -> Mat3 {
+		let c: f32 = cos_f32(self.rotation);
+		let s: f32 = sin_f32(self.rotation);
+		let mut r = Mat3.identity();
+		r.m[0usize] = c * self.scale.x;
+		r.m[1usize] = s * self.scale.x;
+		r.m[3usize] = -s * self.scale.y;
+		r.m[4usize] = c * self.scale.y;
+		r.m[6usize] = self.position.x;
+		r.m[7usize] = self.position.y;
+		r
+	}
+
+	pub fn to_mat4(self: &Transform2D) -> Mat4 {
+		let c: f32 = cos_f32(self.rotation);
+		let s: f32 = sin_f32(self.rotation);
+		let mut r = Mat4.identity();
+		r.m[0usize] = c * self.scale.x;
+		r.m[1usize] = s * self.scale.x;
+		r.m[4usize] = -s * self.scale.y;
+		r.m[5usize] = c * self.scale.y;
+		r.m[12usize] = self.position.x;
+		r.m[13usize] = self.position.y;
+		r
+	}
+
+	pub fn transform_point(self: &Transform2D, p: &Vec2) -> Vec2 {
+		let scaled = p.mul_elem(&self.scale);
+		let rotated = scaled.rotate(self.rotation);
+		rotated.add(&self.position)
+	}
+
+	// Exact TRS composition for uniform scale (and non-rotated child under non-uniform scale).
+	pub fn compose(self: &Transform2D, child: &Transform2D) -> Transform2D {
+		Transform2D {
+			position: self.transform_point(&child.position),
+			rotation: self.rotation + child.rotation,
+			scale: self.scale.mul_elem(&child.scale),
+		}
+	}
+}

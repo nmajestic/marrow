@@ -1,0 +1,442 @@
+mod marrow;
+use marrow.math.{Vec2, Vec3, Mat4, Rect};
+use marrow.camera.Camera2D;
+use marrow.window.Extent2D;
+
+fn fail_f32(label: &str, got: f32, want: f32) -> i32 {
+	eprint_str("FAIL: ");
+	eprint_str(label);
+	eprint_str(" got=");
+	eprint_str(f32_to_string(got));
+	eprint_str(" want=");
+	eprint_str(f32_to_string(want));
+	eprint_str("\n");
+	1
+}
+
+fn check_f32(label: &str, got: f32, want: f32, tol: f32) -> bool {
+	if !marrow.math.approx_eq(got, want, tol) {
+		let _r: i32 = fail_f32(label, got, want);
+		return false;
+	}
+	true
+}
+
+fn check_vec2(label: &str, got: &Vec2, want: &Vec2, tol: f32) -> bool {
+	if !got.approx_eq(want, tol) {
+		eprint_str("FAIL: ");
+		eprint_str(label);
+		eprint_str(" got=(");
+		eprint_str(f32_to_string(got.x));
+		eprint_str(", ");
+		eprint_str(f32_to_string(got.y));
+		eprint_str(") want=(");
+		eprint_str(f32_to_string(want.x));
+		eprint_str(", ");
+		eprint_str(f32_to_string(want.y));
+		eprint_str(") diff=(");
+		eprint_str(f32_to_string(got.x - want.x));
+		eprint_str(", ");
+		eprint_str(f32_to_string(got.y - want.y));
+		eprint_str(")\n");
+		return false;
+	}
+	true
+}
+
+fn test_corners_and_vulkan_ndc() -> i32 {
+	let tol: f32 = 0.0001f64 as f32;
+	let w: f32 = 800.0f32;
+	let h: f32 = 600.0f32;
+	let mut cam = Camera2D.new(w, h);
+	cam.set_position(Vec2.new(12.5f32, -7.25f32));
+	let _z_ok: bool = cam.set_zoom(2.0f32);
+	cam.set_rotation(marrow.math.pi() * 0.25f32);
+
+	let vp = cam.view_proj();
+	let center_world = cam.position();
+	let center_ndc3 = vp.transform_point3(&Vec3.from_vec2(&center_world, 0.0f32));
+	if !check_f32("center.ndc.x", center_ndc3.x, 0.0f32, tol) { return 10; }
+	if !check_f32("center.ndc.y", center_ndc3.y, 0.0f32, tol) { return 11; }
+	if !check_f32("center.ndc.z", center_ndc3.z, 0.5f32, tol) { return 12; }
+	let center_scr = cam.world_to_screen(&center_world);
+	if !check_vec2("center.screen", &center_scr, &Vec2.new(w * 0.5f32, h * 0.5f32), tol) {
+		return 13;
+	}
+
+	let screen_corners: [Vec2; 4] = [
+		Vec2.new(0.0f32, 0.0f32),
+		Vec2.new(w, 0.0f32),
+		Vec2.new(0.0f32, h),
+		Vec2.new(w, h),
+	];
+	let expected_ndc: [Vec2; 4] = [
+		Vec2.new(-1.0f32, -1.0f32),
+		Vec2.new(1.0f32, -1.0f32),
+		Vec2.new(-1.0f32, 1.0f32),
+		Vec2.new(1.0f32, 1.0f32),
+	];
+
+	for i in 0usize..4usize {
+		let world_c = cam.screen_to_world(&screen_corners[i]);
+		let ndc2 = cam.world_to_ndc(&world_c);
+		if !check_vec2("corner.ndc2", &ndc2, &expected_ndc[i], tol) {
+			return 14 + (i as i32);
+		}
+		let ndc3 = vp.transform_point3(&Vec3.from_vec2(&world_c, 0.0f32));
+		if !check_f32("corner.ndc3.x", ndc3.x, expected_ndc[i].x, tol) {
+			return 18 + (i as i32);
+		}
+		if !check_f32("corner.ndc3.y", ndc3.y, expected_ndc[i].y, tol) {
+			return 22 + (i as i32);
+		}
+		if !check_f32("corner.ndc3.z", ndc3.z, 0.5f32, tol) {
+			return 26 + (i as i32);
+		}
+		if ndc3.z < 0.0f32 || ndc3.z > 1.0f32 {
+			eprint_str("FAIL: corner z outside Vulkan [0, 1]\n");
+			return 30;
+		}
+	}
+
+	println_str("ok: center and 4 corners map to Vulkan NDC with z=0.5");
+	0
+}
+
+fn test_roundtrips_matrix() -> i32 {
+	let tol_tight: f32 = 0.0001f64 as f32;
+	let tol_wide: f32 = 0.001f64 as f32;
+
+	let vp_widths: [f32; 3] = [800.0f32, 1280.0f32, 1920.0f32];
+	let vp_heights: [f32; 3] = [600.0f32, 720.0f32, 1080.0f32];
+	let zooms: [f32; 5] = [
+		0.25f32,
+		0.5f32,
+		1.0f32,
+		2.5f64 as f32,
+		8.0f32,
+	];
+	let pi: f32 = marrow.math.pi();
+	let rots: [f32; 6] = [
+		0.0f32,
+		pi / 6.0f32,
+		pi / 4.0f32,
+		pi / 2.0f32,
+		pi,
+		(-1.73f64) as f32,
+	];
+	let scales: [f32; 3] = [
+		1.0f32,
+		1.5f64 as f32,
+		2.0f32,
+	];
+
+	let world_pt = Vec2.new(42.5f32, -17.25f32);
+	let screen_pt = Vec2.new(275.25f32, 198.5f32);
+
+	for vi in 0usize..3usize {
+		let w: f32 = vp_widths[vi];
+		let h: f32 = vp_heights[vi];
+		for zi in 0usize..5usize {
+			let z: f32 = zooms[zi];
+			// At zoom=0.25 and 1920x1080, half_w=3840 so f32 ULP exceeds 1e-4 (~2.4e-4).
+			let w_tol: f32 = if z < 0.5f32 { tol_wide } else { tol_tight };
+			for ri in 0usize..6usize {
+				let r: f32 = rots[ri];
+				let mut cam = Camera2D.new(w, h);
+				cam.set_position(Vec2.new(12.5f32, -7.25f32));
+				if !cam.set_zoom(z) { return 40; }
+				cam.set_rotation(r);
+
+				let scr = cam.world_to_screen(&world_pt);
+				let back_w = cam.screen_to_world(&scr);
+				if !check_vec2("rt.world->screen->world", &back_w, &world_pt, w_tol) {
+					return 41;
+				}
+
+				let s_tol: f32 = if w > 1280.0f32 || z < 0.5f32 {
+					0.00025f64 as f32
+				} else {
+					tol_tight
+				};
+				let wrd = cam.screen_to_world(&screen_pt);
+				let back_s = cam.world_to_screen(&wrd);
+				if !check_vec2("rt.screen->world->screen", &back_s, &screen_pt, s_tol) {
+					eprint_str("  at w=");
+					eprint_str(f32_to_string(w));
+					eprint_str(" z=");
+					eprint_str(f32_to_string(z));
+					eprint_str(" r=");
+					eprint_str(f32_to_string(r));
+					eprint_str("\n");
+					return 42;
+				}
+
+				for si in 0usize..3usize {
+					let sc: f32 = scales[si];
+					let lw_u32: u32 = w as u32;
+					let lh_u32: u32 = h as u32;
+					let pw_u32: u32 = ((w * sc) + 0.5f32) as u32;
+					let ph_u32: u32 = ((h * sc) + 0.5f32) as u32;
+					let logical = Extent2D { width: lw_u32, height: lh_u32 };
+					let pixel = Extent2D { width: pw_u32, height: ph_u32 };
+					if !cam.set_viewport_from_extents(&logical, &pixel) {
+						return 43;
+					}
+					if !check_f32("rt.pixel_scale", cam.pixel_scale(), sc, tol_tight) {
+						return 44;
+					}
+					let want_ps = Vec2.new(w * sc, h * sc);
+					let got_ps = cam.pixel_size();
+					if !check_vec2("rt.pixel_size", &got_ps, &want_ps, tol_tight) {
+						return 45;
+					}
+
+					// Non-dyadic pixel_scale (1.5) rounds 1.0/1.5 in f32, pushing z<=0.5 slightly over 1e-4.
+					let p_tol: f32 = if sc == (1.5f64 as f32) || z < 0.5f32 {
+						tol_wide
+					} else {
+						tol_tight
+					};
+					let pix = cam.world_to_pixel(&world_pt);
+					let back_pw = cam.pixel_to_world(&pix);
+					if !check_vec2("rt.world->pixel->world", &back_pw, &world_pt, p_tol) {
+						return 46;
+					}
+				}
+			}
+		}
+	}
+
+	println_str("ok: round-trip world/screen/pixel across zooms, rotations, viewports, HiDPI");
+	0
+}
+
+fn test_inverse_agrees_with_screen_to_world() -> i32 {
+	let tol_tight: f32 = 0.0001f64 as f32;
+	let tol_wide: f32 = 0.001f64 as f32;
+
+	let zooms: [f32; 3] = [0.5f32, 1.0f32, 2.5f64 as f32];
+	let rots: [f32; 3] = [
+		0.0f32,
+		marrow.math.pi() / 6.0f32,
+		(-1.73f64) as f32,
+	];
+	let samples: [Vec2; 4] = [
+		Vec2.new(0.0f32, 0.0f32),
+		Vec2.new(640.0f32, 360.0f32),
+		Vec2.new(1280.0f32, 720.0f32),
+		Vec2.new(317.5f32, 509.25f32),
+	];
+
+	for zi in 0usize..3usize {
+		let z: f32 = zooms[zi];
+		let inv_tol: f32 = if z < 1.0f32 { tol_wide } else { tol_tight };
+		for ri in 0usize..3usize {
+			let mut cam = Camera2D.new(1280.0f32, 720.0f32);
+			cam.set_position(Vec2.new(-31.25f32, 94.5f32));
+			let _z_ok: bool = cam.set_zoom(z);
+			cam.set_rotation(rots[ri]);
+
+			let vp: Mat4 = cam.view_proj();
+			let inv_opt = vp.inverse();
+			match inv_opt {
+				Option.Some(inv) => {
+					for si in 0usize..4usize {
+						let s = samples[si];
+						let ndc_x: f32 = (s.x / 1280.0f32) * 2.0f32 - 1.0f32;
+						let ndc_y: f32 = (s.y / 720.0f32) * 2.0f32 - 1.0f32;
+						let w_inv3 = inv.transform_point3(&Vec3.new(ndc_x, ndc_y, 0.5f32));
+						let w_inv = Vec2.new(w_inv3.x, w_inv3.y);
+						let w_cam = cam.screen_to_world(&s);
+						if !check_vec2("inv.screen_to_world", &w_inv, &w_cam, inv_tol) {
+							return 50;
+						}
+						if !check_f32("inv.world.z", w_inv3.z, 0.0f32, inv_tol) {
+							return 51;
+						}
+					}
+				}
+				Option.None => {
+					eprint_str("FAIL: view_proj inverse returned None\n");
+					return 52;
+				}
+			}
+		}
+	}
+
+	println_str("ok: view_proj inverse agrees with screen_to_world");
+	0
+}
+
+fn test_visible_bounds() -> i32 {
+	let tol: f32 = 0.0001f64 as f32;
+	let w: f32 = 800.0f32;
+	let h: f32 = 600.0f32;
+	let rots: [f32; 4] = [
+		0.0f32,
+		marrow.math.pi() / 4.0f32,
+		marrow.math.pi() / 2.0f32,
+		(-1.73f64) as f32,
+	];
+
+	for ri in 0usize..4usize {
+		let rot: f32 = rots[ri];
+		let zoom: f32 = 2.0f32;
+		let mut cam = Camera2D.new(w, h);
+		cam.set_position(Vec2.new(50.0f32, -25.0f32));
+		let _z_ok: bool = cam.set_zoom(zoom);
+		cam.set_rotation(rot);
+
+		let bounds: Rect = cam.visible_bounds();
+		let c0 = cam.screen_to_world(&Vec2.new(0.0f32, 0.0f32));
+		let c1 = cam.screen_to_world(&Vec2.new(w, 0.0f32));
+		let c2 = cam.screen_to_world(&Vec2.new(0.0f32, h));
+		let c3 = cam.screen_to_world(&Vec2.new(w, h));
+
+		let bmin = bounds.min();
+		let bmax = bounds.max();
+		let corners: [Vec2; 4] = [c0, c1, c2, c3];
+		let mut touches_min_x: bool = false;
+		let mut touches_max_x: bool = false;
+		let mut touches_min_y: bool = false;
+		let mut touches_max_y: bool = false;
+
+		for ci in 0usize..4usize {
+			let c = corners[ci];
+			if !bounds.contains_point(&c) {
+				eprint_str("FAIL: visible_bounds missing world corner\n");
+				return 60;
+			}
+			if marrow.math.approx_eq(c.x, bmin.x, tol) { touches_min_x = true; }
+			if marrow.math.approx_eq(c.x, bmax.x, tol) { touches_max_x = true; }
+			if marrow.math.approx_eq(c.y, bmin.y, tol) { touches_min_y = true; }
+			if marrow.math.approx_eq(c.y, bmax.y, tol) { touches_max_y = true; }
+		}
+
+		if !touches_min_x || !touches_max_x || !touches_min_y || !touches_max_y {
+			eprint_str("FAIL: visible_bounds is not tight against rotated corners\n");
+			return 61;
+		}
+
+		let vw: f32 = w / zoom;
+		let vh: f32 = h / zoom;
+		let abs_c: f32 = abs_f32(marrow.math.cos_f32(rot));
+		let abs_s: f32 = abs_f32(marrow.math.sin_f32(rot));
+		let want_bw: f32 = vw * abs_c + vh * abs_s;
+		let want_bh: f32 = vw * abs_s + vh * abs_c;
+		if !check_f32("bounds.width", bounds.width, want_bw, tol) { return 62; }
+		if !check_f32("bounds.height", bounds.height, want_bh, tol) { return 63; }
+		let center = bounds.center();
+		if !check_vec2("bounds.center", &center, &cam.position(), tol) { return 64; }
+	}
+
+	println_str("ok: visible_bounds tightly encloses all 4 rotated corners");
+	0
+}
+
+fn is_some_cam(opt: Option<Camera2D>) -> bool {
+	match opt {
+		Option.Some(_) => true,
+		Option.None => false,
+	}
+}
+
+fn test_boundary_guards_and_mutators() -> i32 {
+	let tol: f32 = 0.0001f64 as f32;
+
+	let clamped = Camera2D.new(0.0f32, -5.0f32);
+	let min_vp: f32 = marrow.camera.min_viewport();
+	if !check_f32("new.clamp.w", clamped.viewport_width(), min_vp, tol) { return 70; }
+	if !check_f32("new.clamp.h", clamped.viewport_height(), min_vp, tol) { return 71; }
+	if !check_f32("new.default.zoom", clamped.zoom(), 1.0f32, tol) { return 72; }
+	if !check_f32("new.default.rot", clamped.rotation(), 0.0f32, tol) { return 73; }
+	if !check_f32("new.default.scale", clamped.pixel_scale(), 1.0f32, tol) { return 74; }
+	if !check_vec2("new.default.pos", &clamped.position(), &Vec2.zero(), tol) { return 75; }
+
+	if is_some_cam(Camera2D.try_new(0.0f32, 600.0f32, 1.0f32, 1.0f32)) { return 76; }
+	if is_some_cam(Camera2D.try_new(800.0f32, -1.0f32, 1.0f32, 1.0f32)) { return 77; }
+	if is_some_cam(Camera2D.try_new(800.0f32, 600.0f32, 0.0f32, 1.0f32)) { return 78; }
+	if is_some_cam(Camera2D.try_new(800.0f32, 600.0f32, -2.0f32, 1.0f32)) { return 79; }
+	if is_some_cam(Camera2D.try_new(800.0f32, 600.0f32, 1.0f32, 0.0f32)) { return 80; }
+	if is_some_cam(Camera2D.try_new(800.0f32, 600.0f32, 1.0f32, -1.0f32)) { return 81; }
+
+	let tiny: f32 = 0.000001f64 as f32;
+	match Camera2D.try_new(800.0f32, 600.0f32, tiny, tiny) {
+		Option.Some(tc) => {
+			if !check_f32("try_new.clamp.zoom", tc.zoom(), marrow.camera.min_zoom(), tol) { return 82; }
+			if !check_f32("try_new.clamp.scale", tc.pixel_scale(), marrow.camera.min_pixel_scale(), tol) { return 83; }
+		}
+		Option.None => {
+			eprint_str("FAIL: valid try_new returned None\n");
+			return 84;
+		}
+	}
+
+	let mut cam = Camera2D.new(1280.0f32, 720.0f32);
+	cam.set_position(Vec2.new(10.0f32, 20.0f32));
+	cam.pan(Vec2.new(-3.0f32, 5.0f32));
+	if !check_vec2("pan", &cam.position(), &Vec2.new(7.0f32, 25.0f32), tol) { return 85; }
+
+	cam.set_rotation(0.5f32);
+	cam.rotate_by(0.25f32);
+	if !check_f32("rotate_by", cam.rotation(), 0.75f32, tol) { return 86; }
+
+	if !cam.set_zoom(2.0f32) { return 87; }
+	if !cam.zoom_by(1.5f64 as f32) { return 88; }
+	if !check_f32("zoom_by", cam.zoom(), 3.0f32, tol) { return 89; }
+
+	if !cam.set_pixel_scale(2.0f32) { return 90; }
+
+	if cam.set_zoom(0.0f32) { return 91; }
+	if cam.set_zoom(-1.0f32) { return 92; }
+	if !check_f32("preserve.zoom.after_set", cam.zoom(), 3.0f32, tol) { return 93; }
+
+	if cam.zoom_by(0.0f32) { return 94; }
+	if cam.zoom_by(-0.5f32) { return 95; }
+	if !check_f32("preserve.zoom.after_zoom_by", cam.zoom(), 3.0f32, tol) { return 96; }
+
+	if cam.set_viewport(0.0f32, 0.0f32) { return 97; }
+	if cam.set_viewport(0.0f32, 720.0f32) { return 98; }
+	if cam.set_viewport(1280.0f32, -10.0f32) { return 99; }
+	let vp_sz = cam.viewport_size();
+	if !check_vec2("preserve.viewport", &vp_sz, &Vec2.new(1280.0f32, 720.0f32), tol) { return 100; }
+
+	if cam.set_pixel_scale(0.0f32) { return 101; }
+	if cam.set_pixel_scale(-2.0f32) { return 102; }
+	if !check_f32("preserve.pixel_scale", cam.pixel_scale(), 2.0f32, tol) { return 103; }
+
+	let zero_ext = Extent2D { width: 0u32, height: 720u32 };
+	let zero_h = Extent2D { width: 1280u32, height: 0u32 };
+	let ok_log = Extent2D { width: 1280u32, height: 720u32 };
+	let ok_pix = Extent2D { width: 2560u32, height: 1440u32 };
+	if cam.set_viewport_from_extents(&zero_ext, &ok_pix) { return 104; }
+	if cam.set_viewport_from_extents(&zero_h, &ok_pix) { return 105; }
+	if cam.set_viewport_from_extents(&ok_log, &zero_ext) { return 106; }
+	if cam.set_viewport_from_extents(&ok_log, &zero_h) { return 107; }
+	if !check_vec2("preserve.viewport.extents", &cam.viewport_size(), &Vec2.new(1280.0f32, 720.0f32), tol) { return 108; }
+	if !check_f32("preserve.scale.extents", cam.pixel_scale(), 2.0f32, tol) { return 109; }
+
+	if !cam.set_zoom(tiny) { return 110; }
+	if !check_f32("clamp.set_zoom", cam.zoom(), marrow.camera.min_zoom(), tol) { return 111; }
+	if !cam.set_pixel_scale(tiny) { return 112; }
+	if !check_f32("clamp.set_pixel_scale", cam.pixel_scale(), marrow.camera.min_pixel_scale(), tol) { return 113; }
+
+	println_str("ok: boundary guards and mutators preserve valid state");
+	0
+}
+
+fn main() -> i32 {
+	let mut rc: i32 = test_corners_and_vulkan_ndc();
+	if rc != 0 { return rc; }
+	rc = test_roundtrips_matrix();
+	if rc != 0 { return rc; }
+	rc = test_inverse_agrees_with_screen_to_world();
+	if rc != 0 { return rc; }
+	rc = test_visible_bounds();
+	if rc != 0 { return rc; }
+	rc = test_boundary_guards_and_mutators();
+	if rc != 0 { return rc; }
+	println_str("ok: all camera_test checks passed");
+	0
+}

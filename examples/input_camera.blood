@@ -1,0 +1,246 @@
+mod marrow;
+use marrow.error.{PlatformError, CatchPlatformError};
+use marrow.effects.{
+	Clock,
+	Input,
+	Window,
+	window_should_close,
+	window_request_close,
+	window_logical_size,
+	window_pixel_size,
+	window_begin_clear,
+	window_end_frame,
+	SdlClockState,
+	SdlClock,
+	SdlInput,
+	SdlWindowState,
+	SdlWindow,
+};
+use marrow.input.{KeyCode, InputState};
+use marrow.camera.Camera2D;
+use marrow.math.{Vec2, clamp_f32, lerp_f32};
+use marrow.loop.{FixedTimestepLoop, advance_from_clock};
+
+fn parse_u64_arg(s: &str) -> u64 {
+	let bytes: &[u8] = s.as_bytes();
+	let mut acc: u64 = 0u64;
+	for i in 0usize..bytes.len() {
+		let b: u8 = bytes[i];
+		if b >= 48u8 && b <= 57u8 {
+			acc = acc * 10u64 + ((b - 48u8) as u64);
+		}
+	}
+	acc
+}
+
+fn parse_max_frames() -> u64 {
+	let argc: i32 = args_count();
+	let mut i: i32 = 1;
+	while i + 1 < argc {
+		let arg: &str = args_get(i);
+		if arg == "--max-frames" {
+			return parse_u64_arg(args_get(i + 1));
+		}
+		i += 1;
+	}
+	0u64
+}
+
+fn wave01(x: f64) -> f32 {
+	let v: f64 = 0.5 + 0.5 * sin(x);
+	clamp_f32(v as f32, 0.0f32, 1.0f32)
+}
+
+fn apply_zoom_factor(cam: &mut Camera2D, factor: f32) {
+	let safe_factor: f32 = clamp_f32(factor, 0.25f32, 4.0f32);
+	let _z_ok: bool = cam.zoom_by(safe_factor);
+	let clamped: f32 = clamp_f32(cam.zoom(), 0.25f32, 8.0f32);
+	let _sz_ok: bool = cam.set_zoom(clamped);
+}
+
+fn color_from_camera(
+	pos_x: f32,
+	pos_y: f32,
+	zoom: f32,
+	rotation: f32,
+	vp_bias: f32,
+) -> marrow.window.ClearColor {
+	let r: f32 = wave01((pos_x as f64) * 0.01 + (rotation as f64) + (vp_bias as f64));
+	let g: f32 = wave01((pos_y as f64) * 0.01 + 2.0943951);
+	let zoom_norm: f32 = clamp_f32((zoom - 0.25f32) / (8.0f32 - 0.25f32), 0.0f32, 1.0f32);
+	let b: f32 = lerp_f32(0.15f64 as f32, 0.9f64 as f32, zoom_norm);
+	marrow.window.ClearColor.rgba(r, g, b, 1.0f32)
+}
+
+fn run_loop() -> i32 / {Clock, Input, Window, PlatformError} {
+	let mut logical = marrow.window.Extent2D { width: 1280u32, height: 720u32 };
+	let mut pixel = marrow.window.Extent2D { width: 1280u32, height: 720u32 };
+	let ls_rc: i32 = window_logical_size(&mut logical);
+	if ls_rc != 0 {
+		return ls_rc;
+	}
+	let ps_rc: i32 = window_pixel_size(&mut pixel);
+	if ps_rc != 0 {
+		return ps_rc;
+	}
+	if logical.width != 1280u32 || logical.height != 720u32 {
+		eprint_str("warning: initial window size differs from 1280x720: ");
+		print_int(logical.width as i32);
+		print_str("x");
+		println_int(logical.height as i32);
+	}
+
+	let mut cam = Camera2D.new(1280.0f32, 720.0f32);
+	let _vp_init: bool = cam.set_viewport_from_extents(&logical, &pixel);
+	let mut inp = InputState.new();
+	let mut stepper = FixedTimestepLoop.with_hz(60.0);
+
+	let pan_speed: f32 = 240.0f32;
+	let rot_speed: f32 = 1.5f64 as f32;
+	let zoom_rate: f32 = 1.0f32;
+	let wheel_scale: f32 = 0.1f64 as f32;
+	let vp_bias_scale: f32 = 0.01f64 as f32;
+
+	let mut close_now: bool = window_should_close();
+	while !close_now {
+		let _ev: i32 = perform Input.poll_input(&mut inp);
+		if inp.quit_requested() || inp.just_pressed(KeyCode.Escape) {
+			window_request_close();
+			break;
+		}
+		if inp.was_resized() {
+			let rls_rc: i32 = window_logical_size(&mut logical);
+			if rls_rc != 0 {
+				return rls_rc;
+			}
+			let rps_rc: i32 = window_pixel_size(&mut pixel);
+			if rps_rc != 0 {
+				return rps_rc;
+			}
+			let _vp_ok: bool = cam.set_viewport_from_extents(&logical, &pixel);
+		}
+
+		let scroll: Vec2 = inp.scroll_delta();
+		if scroll.y != 0.0f32 {
+			let wheel_factor: f32 = 1.0f32 + scroll.y * wheel_scale;
+			apply_zoom_factor(&mut cam, wheel_factor);
+		}
+
+		if inp.just_pressed(KeyCode.R) {
+			cam.set_position(Vec2.zero());
+			let _rz_ok: bool = cam.set_zoom(1.0f32);
+			cam.set_rotation(0.0f32);
+		}
+
+		let prev_pos: Vec2 = cam.position();
+		let _dt: f64 = advance_from_clock(&mut stepper);
+		let fixed_dt: f32 = stepper.fixed_dt_f32();
+
+		while stepper.step() {
+			let mut move_x: f32 = 0.0f32;
+			let mut move_y: f32 = 0.0f32;
+			if inp.is_down(KeyCode.A) || inp.is_down(KeyCode.Left) {
+				move_x = move_x - 1.0f32;
+			}
+			if inp.is_down(KeyCode.D) || inp.is_down(KeyCode.Right) {
+				move_x = move_x + 1.0f32;
+			}
+			if inp.is_down(KeyCode.S) || inp.is_down(KeyCode.Down) {
+				move_y = move_y - 1.0f32;
+			}
+			if inp.is_down(KeyCode.W) || inp.is_down(KeyCode.Up) {
+				move_y = move_y + 1.0f32;
+			}
+			if move_x != 0.0f32 || move_y != 0.0f32 {
+				let step_pan: f32 = (pan_speed / cam.zoom()) * fixed_dt;
+				let delta = Vec2.new(move_x * step_pan, move_y * step_pan);
+				cam.pan(delta);
+			}
+			if inp.is_down(KeyCode.Q) {
+				cam.rotate_by(rot_speed * fixed_dt);
+			}
+			if inp.is_down(KeyCode.E) {
+				cam.rotate_by(-rot_speed * fixed_dt);
+			}
+			if inp.is_down(KeyCode.Equals) {
+				apply_zoom_factor(&mut cam, 1.0f32 + zoom_rate * fixed_dt);
+			}
+			if inp.is_down(KeyCode.Minus) {
+				apply_zoom_factor(&mut cam, 1.0f32 - zoom_rate * fixed_dt);
+			}
+		}
+
+		let alpha: f32 = stepper.alpha_f32();
+		let cur_pos: Vec2 = cam.position();
+		let render_x: f32 = lerp_f32(prev_pos.x, cur_pos.x, alpha);
+		let render_y: f32 = lerp_f32(prev_pos.y, cur_pos.y, alpha);
+		let vp = cam.view_proj();
+		let vp_bias: f32 = (vp.get(3usize, 0usize) + vp.get(3usize, 1usize)) * vp_bias_scale;
+		let color: marrow.window.ClearColor = color_from_camera(
+			render_x,
+			render_y,
+			cam.zoom(),
+			cam.rotation(),
+			vp_bias,
+		);
+		let bc_rc: i32 = window_begin_clear(&color);
+		if bc_rc != 0 {
+			return bc_rc;
+		}
+		let ef_rc: i32 = window_end_frame();
+		if ef_rc != 0 {
+			return ef_rc;
+		}
+		close_now = window_should_close();
+	}
+
+	let _steps: u64 = stepper.total_steps();
+	0
+}
+
+fn run_demo(max_frames: u64) -> i32 / {PlatformError} {
+	let cfg = marrow.window.WindowConfig.windowed("Marrow v0.2.0 - Input & Camera", 1280u32, 720u32);
+	let win = marrow.window.Window.create(&cfg);
+	let mut clock_state = SdlClockState.new();
+	let mut win_state = SdlWindowState.new(max_frames);
+	let loop_rc: i32 = with CatchPlatformError {} handle {
+		with SdlClock { state: &mut clock_state } handle {
+			with SdlInput { win: &win } handle {
+				with SdlWindow { win: &win, state: &mut win_state } handle {
+					run_loop()
+				}
+			}
+		}
+	};
+	let val_errors: u32 = win.validation_error_count();
+	let val_warnings: u32 = win.validation_warning_count();
+	let _frames: u64 = win_state.frames_rendered();
+	win.destroy();
+	if loop_rc != 0 {
+		return loop_rc;
+	}
+	if val_errors != 0u32 || val_warnings != 0u32 {
+		eprint_str("input_camera Vulkan validation issues detected\n");
+		return 1;
+	}
+	0
+}
+
+fn main() -> i32 {
+	let max_frames: u64 = parse_max_frames();
+	let rc: i32 = with CatchPlatformError {} handle {
+		run_demo(max_frames)
+	};
+	if rc != 0 {
+		eprint_str("input_camera failed: ");
+		eprint_str(marrow.error.error_code_name(rc));
+		eprint_str("\n");
+		return rc;
+	}
+	let destroy_issues: u32 = marrow.window.last_destroy_validation_issues();
+	if destroy_issues != 0u32 {
+		eprint_str("input_camera destroy validation issues detected\n");
+		return 1;
+	}
+	0
+}
